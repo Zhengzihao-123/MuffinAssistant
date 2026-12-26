@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "baseResolution": [720, 1280],
+  "targets": {
+    "page_powersave": {
+      "mode": "template",
+      "template": "muffin/page_powersave.png",
+      "threshold": 0.8
+    },
+    "page_hosting_popup": {
+      "mode": "template",
+      "template": "muffin/popup_tuoguo.png",
+      "threshold": 0.8,
+      "roi": [0.1, 0.25, 0.8, 0.5]
+    },
+    "page_announce": {
+      "mode": "template",
+      "template": "muffin/popup_gonggao.png",
+      "threshold": 0.8,
+      "roi": [0.05, 0.08, 0.9, 0.75]
+    },
+    "page_title_start": {
+      "mode": "template",
+      "template": "muffin/btn_title_start.png",
+      "threshold": 0.8,
+      "roi": [0.15, 0.6, 0.7, 0.35]
+    },
+    "page_char_select": {
+      "mode": "template",
+      "template": "muffin/btn_char_start.png",
+      "threshold": 0.8,
+      "roi": [0.15, 0.75, 0.7, 0.25]
+    },
+    "page_town": {
+      "mode": "template",
+      "template": "muffin/tab_adventure.png",
+      "threshold": 0.8,
+      "roi": [0.0, 0.85, 1.0, 0.15]
+    },
+    "common_confirm_btn": {
+      "mode": "template",
+      "template": "muffin/btn_queding.png",
+      "threshold": 0.8,
+      "base720": [100, 650, 520, 520]
+    },
+    "common_claim_btn": {
+      "mode": "template",
+      "template": "muffin/btn_claim.png",
+      "threshold": 0.8,
+      "base720": [60, 500, 600, 700]
+    },
+    "common_yijian_lingqu_btn": {
+      "mode": "template",
+      "template": "muffin/btn_yijian_lingqu.png",
+      "threshold": 0.8,
+      "base720": [100, 820, 520, 380]
+    },
+    "common_trial_icon": {
+      "mode": "template",
+      "template": "muffin/icon_trial.png",
+      "threshold": 0.78,
+      "base720": [0, 120, 720, 960]
+    },
+    "common_red_dot_multi": {
+      "mode": "template",
+      "template": "muffin/dot_red_small.png",
+      "threshold": 0.82,
+      "maxMatches": 8,
+      "iouThreshold": 0.45
+    },
+    "ocr_confirm_text": {
+      "mode": "ocr",
+      "text": "确定",
+      "exact": false,
+      "minScore": 0.4,
+      "base720": [80, 650, 560, 520]
+    },
+    "ocr_claim_text": {
+      "mode": "ocr",
+      "text": "领取",
+      "exact": false,
+      "minScore": 0.4,
+      "base720": [60, 480, 600, 700]
+    },
+    "pet_page_anchor": {
+      "mode": "template",
+      "template": "muffin/page_pet.png",
+      "threshold": 0.85,
+      "base720": [80, 480, 560, 160]
+    },
+    "pet_up1_text": {
+      "mode": "ocr",
+      "text": "升1级",
+      "exact": false,
+      "minScore": 0.4,
+      "base720": [280, 1010, 180, 90]
+    },
+    "skill_tree_anchor": {
+      "mode": "template",
+      "template": "muffin/page_skill_tree.png",
+      "threshold": 0.85,
+      "base720": [180, 540, 360, 160]
+    },
+    "skill_detail_wuwei": {
+      "mode": "ocr",
+      "text": "无畏",
+      "exact": false,
+      "minScore": 0.4,
+      "base720": [170, 285, 100, 60]
+    },
+    "popup_skill_reset1": {
+      "mode": "template",
+      "template": "muffin/popup_skill_reset1.png",
+      "threshold": 0.85,
+      "base720": [60, 400, 600, 320]
+    },
+    "popup_skill_reset2": {
+      "mode": "template",
+      "template": "muffin/popup_skill_reset2.png",
+      "threshold": 0.85,
+      "base720": [60, 400, 600, 400]
+    },
+    "wanfa_invite_on": {
+      "mode": "template",
+      "template": "muffin/toggle_jieshou_on.png",
+      "threshold": 0.85,
+      "roi": [0.14, 0.305, 0.18, 0.055]
+    },
+    "wanfa_invite_off": {
+      "mode": "template",
+      "template": "muffin/toggle_jieshou_off.png",
+      "threshold": 0.85,
+      "roi": [0.14, 0.305, 0.18, 0.055]
+    },
+    "camp_hamster_shop_icon": {
+      "mode": "template",
+      "template": "muffin/icon_camp_hamster_shop.png",
+      "threshold": 0.85,
+      "base720": [380, 140, 190, 160]
+    },
+    "hamster_fast_buy_btn": {
+      "mode": "template",
+      "template": "muffin/btn_fast_buy.png",
+      "threshold": 0.85,
+      "base720": [60, 470, 160, 80]
+    },
+    "hamster_fast_buy_popup": {
+      "mode": "template",
+      "template": "muffin/popup_fast_buy.png",
+      "threshold": 0.85,
+      "base720": [180, 330, 360, 160]
+    },
+    "hamster_onekey_buy_btn": {
+      "mode": "template",
+      "template": "muffin/btn_hamster_onekey_buy.png",
+      "threshold": 0.85,
+      "base720": [240, 830, 240, 90]
+    },
+    "cat_oven_tab": {
+      "mode": "template",
+      "template": "muffin/tab_cat_oven.png",
+      "threshold": 0.85,
+      "base720": [510, 1120, 140, 140]
+    },
+    "cat_oven_tab_selected": {
+      "mode": "template",
+      "template": "muffin/tab_cat_oven_selected.png",
+      "threshold": 0.85,
+      "base720": [280, 1140, 410, 120]
+    },
+    "guild_hall_icon": {
+      "mode": "template",
+      "template": "muffin/icon_guild.png",
+      "threshold": 0.78,
+      "base720": [600, 380, 120, 360]
+    },
+    "guild_wish_claim_btn": {
+      "mode": "template",
+      "template": "muffin/btn_wish_claim.png",
+      "threshold": 0.85,
+      "base720": [68, 390, 145, 58]
+    },
+    "guild_wish_empty_slot": {
+      "mode": "template",
+      "template": "muffin/panel_wish_empty.png",
+      "threshold": 0.85,
+      "base720": [68, 220, 145, 230]
+    },
+    "guild_wish_picker_title": {
+      "mode": "template",
+      "template": "muffin/panel_wish_picker.png",
+      "threshold": 0.85,
+      "base720": [220, 120, 280, 95]
+    },
+    "paper_tasks_btn": {
+      "mode": "template",
+      "template": "muffin/btn_paper_tasks.png",
+      "threshold": 0.80,
+      "base720": [510, 160, 130, 130]
+    },
+    "guild_investigation_start_btn": {
+      "mode": "template",
+      "template": "muffin/btn_investigation_start.png",
+      "threshold": 0.85,
+      "base720": [250, 930, 230, 105]
+    }
+  }
+}
