@@ -117,6 +117,8 @@ class B4TaskStructureTest {
                     addAll(flattenSteps(step.onCleanup.steps))
                     addAll(flattenSteps(step.onInvite.steps))
                     addAll(flattenSteps(step.onBattleToTown.steps))
+                    addAll(flattenSteps(step.onPrepTimeout.steps))
+                    addAll(flattenSteps(step.onBattleTimeout.steps))
                     step.enterShoutLines.firstOrNull()?.let { addAll(flattenSteps(step.onEnterBattleShout(it).steps)) }
                 }
                 else -> Unit

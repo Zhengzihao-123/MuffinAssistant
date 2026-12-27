@@ -29,6 +29,8 @@ object WorkLoopTasks {
     const val TPL_TEAM_INVITE = "muffin/popup_team_invite.png"
     const val TPL_EMPTY_SLOT = "muffin/slot_empty_wait_join.png"
     const val TPL_LIKE_ALL = "muffin/btn_like_all.png"
+    const val TPL_STATS_EXPAND = "muffin/icon_stats_arrow_expand.png"
+    const val TPL_STATS_COLLAPSE = "muffin/icon_stats_arrow_collapse.png"
     const val LIKE_ALL_ORANGE = 0xFFF2A94A.toInt()
     const val LIKE_ALL_ORANGE_TOLERANCE = 25
     // 实测空房房主「开始匹配」亮蓝 0xFF6584B9（tol=25 得 94 点）；非房主成员灰禁用态 0 点
@@ -39,16 +41,20 @@ object WorkLoopTasks {
     const val AGREE_BTN_X = 613
     const val AGREE_BTN_Y = 663
 
+    val statsExpandRoi = RelativeRect.fromBase720(0, 300, 45, 450)
+    val statsCollapseRoi = RelativeRect.fromBase720(150, 300, 90, 400)
+    val battleTeamRoi = RelativeRect.fromBase720(625, 250, 95, 140)
+    val leaveTeamTopRoi = RelativeRect.fromBase720(450, 155, 220, 90)
+    val teamBubbleSoloRoi = RelativeRect.fromBase720(560, 460, 160, 300)
+
     private val teamInviteRoi = RelativeRect.fromBase720(430, 520, 150, 80)
     private val agreeBtnRoi = RelativeRect.fromBase720(555, 642, 120, 44)
     private val likeAllRoi = RelativeRect.fromBase720(470, 750, 175, 85)
-    private val leaveTeamTopRoi = RelativeRect.fromBase720(450, 155, 220, 90)
     private val matchBtnRoi = RelativeRect.fromBase720(275, 960, 170, 60)
     // 实测空房三张「等待加入」蓝色铭牌位于 y=808（槽1/2/3 x=171/329/487）
     private val emptySlot1Roi = RelativeRect.fromBase720(125, 760, 155, 100)
     private val emptySlot2Roi = RelativeRect.fromBase720(280, 760, 160, 100)
     private val emptySlot3Roi = RelativeRect.fromBase720(440, 760, 160, 100)
-    private val teamBubbleSoloRoi = RelativeRect.fromBase720(560, 460, 160, 300)
     private val hostingPopupRoi = RelativeRect(0.1f, 0.25f, 0.8f, 0.5f)
     private val tuoguanSummaryRoi = RelativeRect.fromBase720(280, 580, 160, 75)
     private val chatSendWideRoi = RelativeRect.fromBase720(495, 1135, 170, 115)
@@ -114,13 +120,17 @@ object WorkLoopTasks {
         runWorkLoop(cfg)
     }
 
-    /** 持续监听组队邀请、进本喊话与战斗结束回主页喊话打工 */
+    /** 持续监听组队邀请、进本喊话、战斗结束回主页喊话打工及双源超时退队 */
     fun ScriptBuilder.runWorkLoop(cfg: MuffinConfig) {
         val worldMsg = buildWorkShoutMessage(cfg)
         val enterLines = resolveEnterShoutLines(cfg)
+        val prepSec = if (cfg.enablePrepTimeout) cfg.prepTimeoutSec else 0
+        val battleSec = if (cfg.enableBattleTimeout) cfg.battleTimeoutSec else 0
         workLoop(
             pollIntervalMs = 1500L,
             enterShoutLines = enterLines,
+            prepTimeoutSec = prepSec,
+            battleTimeoutSec = battleSec,
             onCleanup = {
                 // 结算页「5/7秒后自动准备」窗口较短：优先检测并点击「一键全赞」（模板+亮橙颜色门控），随后固定点下方空白处提前退出
                 ifExists(TPL_LIKE_ALL, threshold = 0.85, roi = likeAllRoi) {
@@ -171,8 +181,138 @@ object WorkLoopTasks {
                     log("【自动打工】回主城喊话打工：$worldMsg")
                     sendWorldChatMessage(worldMsg, switchToWorld = true)
                 }
+            },
+            onPrepTimeout = {
+                leaveTeamForTimeout(
+                    tag = "自动打工-准备超时",
+                    alsoCheckTeamBubble = true
+                )
+            },
+            onBattleTimeout = {
+                leaveTeamForTimeout(
+                    tag = "自动打工-战斗超时",
+                    alsoCheckTeamBubble = false
+                )
             }
         )
+    }
+
+    /**
+     * 超时安全退队回城：
+     * - 若房间面板已展开（「离开队伍」可见）直接点；
+     * - 若在主城/气泡态（准备超时）先展开「正在组队」气泡；
+     * - 若在副本/等待开战地图，点右侧「队伍」旗标展开再点「离开队伍」；
+     * - 最后走白/黑名单确认门控 + convergeToTown。
+     */
+    private fun ScriptBuilder.leaveTeamForTimeout(
+        tag: String,
+        alsoCheckTeamBubble: Boolean
+    ) {
+        if (alsoCheckTeamBubble) {
+            ifNotExists("muffin/btn_likai_duiwu.png", threshold = 0.80, roi = leaveTeamTopRoi) {
+                ifExists("muffin/icon_team_bubble_universal.png", threshold = 0.85, roi = teamBubbleSoloRoi) {
+                    findImage("muffin/icon_team_bubble_universal.png", threshold = 0.85, roi = teamBubbleSoloRoi).click()
+                    log("【$tag】展开「正在组队」浮窗")
+                    waitForImage("muffin/btn_likai_duiwu.png", timeoutMs = 2_500, threshold = 0.80, intervalMs = 400, roi = leaveTeamTopRoi, required = false)
+                }
+            }
+        }
+        ifNotExists("muffin/btn_likai_duiwu.png", threshold = 0.80, roi = leaveTeamTopRoi) {
+            ifExists("muffin/icon_battle_team_flag.png", threshold = 0.80, roi = battleTeamRoi) {
+                findImage("muffin/icon_battle_team_flag.png", threshold = 0.80, roi = battleTeamRoi).click()
+                log("【$tag】点击副本「队伍」展开菜单")
+                waitForImage("muffin/btn_likai_duiwu.png", timeoutMs = 2_500, threshold = 0.80, intervalMs = 400, roi = leaveTeamTopRoi, required = false)
+            }
+        }
+        ifNotExists("muffin/btn_likai_duiwu.png", threshold = 0.80, roi = leaveTeamTopRoi) {
+            ifExists("muffin/btn_battle_team.png", threshold = 0.78, roi = battleTeamRoi) {
+                findImage("muffin/btn_battle_team.png", threshold = 0.78, roi = battleTeamRoi).click()
+                log("【$tag】点击副本「队伍」(兼容模板) 展开菜单")
+                waitForImage("muffin/btn_likai_duiwu.png", timeoutMs = 2_500, threshold = 0.80, intervalMs = 400, roi = leaveTeamTopRoi, required = false)
+            }
+        }
+        ifExists("muffin/btn_likai_duiwu.png", threshold = 0.80, roi = leaveTeamTopRoi) {
+            findImage("muffin/btn_likai_duiwu.png", threshold = 0.80, roi = leaveTeamTopRoi).click()
+            log("【$tag】点击「离开队伍」")
+            sleep(900)
+            dismissSafeExitConfirmIfPresent("$tag-离队")
+        }
+        convergeToTown("$tag-回城", rounds = 4)
+    }
+
+    /** 决定低频 OCR 战斗耗时采样节奏（纯 Kotlin，JVM 可测）。 */
+    fun shouldPollBattleStats(
+        pollBudgetSec: Int,
+        nowMs: Long,
+        lastPollMs: Long,
+        lastKnownDurationSec: Int?
+    ): Boolean {
+        if (pollBudgetSec <= 0) return false
+        if (lastPollMs <= 0L) return true
+        val elapsed = nowMs - lastPollMs
+        if (elapsed < 0L) return true
+        val intervalMs = when {
+            lastKnownDurationSec != null && pollBudgetSec - lastKnownDurationSec <= 15 -> 3_000L
+            pollBudgetSec < 40 -> maxOf(3_000L, (pollBudgetSec * 1000L) / 4L)
+            else -> 10_000L
+        }
+        return elapsed >= intervalMs
+    }
+
+    /** 主城定时巡检左侧统计面板展开状态（用户反馈游戏会记住展开态，每 30s 巡检防误触收起）。 */
+    fun shouldCheckTownStatsExpand(
+        timeoutEnabled: Boolean,
+        nowMs: Long,
+        lastCheckMs: Long,
+        intervalMs: Long = 30_000L
+    ): Boolean {
+        if (!timeoutEnabled) return false
+        if (lastCheckMs <= 0L) return true
+        val elapsed = nowMs - lastCheckMs
+        return elapsed < 0L || elapsed >= intervalMs
+    }
+
+    /**
+     * 以展开态 `<` 折叠把手匹配框锚定其左侧「战斗耗时 MM:SS」标题行 OCR ROI（适配任意地图与人数行数）。
+     * 实测 720×1280：
+     * - 6 人恶龙（4 行 DPS）：`<` 中心 y=406，标题 y=395..409（cy-11..cy+3）
+     * - 2 人主城（2 行 DPS）：`<` 中心 y=552，标题 y=480..495（cy-72..cy-57）
+     * 故统一覆盖 `[cy-105, cy+15]`（高 120px），兼顾 1~6 人全场景且由 `parseBattleDurationSeconds` 过滤噪声行。
+     */
+    fun computeStatsHeaderRoi(
+        collapseLeftPx: Int,
+        collapseCenterYPx: Int,
+        srcW: Int,
+        srcH: Int
+    ): RelativeRect {
+        val safeW = srcW.coerceAtLeast(1)
+        val safeH = srcH.coerceAtLeast(1)
+        val scaleY = safeH / 1280f
+        val topPx = (collapseCenterYPx - 105f * scaleY).coerceIn(0f, (safeH - 1).toFloat())
+        val heightPx = (120f * scaleY).coerceIn(1f, safeH - topPx)
+        val widthPx = (collapseLeftPx - 2).coerceIn(1, safeW).toFloat()
+        return RelativeRect(
+            left = 0f,
+            top = topPx / safeH.toFloat(),
+            width = widthPx / safeW.toFloat(),
+            height = heightPx / safeH.toFloat()
+        )
+    }
+
+    enum class WorkTimeoutAction { NONE, PREP_TIMEOUT, BATTLE_TIMEOUT }
+
+    /** 纯函数判定当前是否触发准备或战斗超时。 */
+    fun decideWorkTimeoutAction(
+        prepTimeoutSec: Int,
+        prepElapsedSec: Long?,
+        battleTimeoutSec: Int,
+        effectiveBattleSec: Int?
+    ): WorkTimeoutAction = when {
+        prepTimeoutSec > 0 && prepElapsedSec != null && prepElapsedSec >= prepTimeoutSec ->
+            WorkTimeoutAction.PREP_TIMEOUT
+        battleTimeoutSec > 0 && effectiveBattleSec != null && effectiveBattleSec >= battleTimeoutSec ->
+            WorkTimeoutAction.BATTLE_TIMEOUT
+        else -> WorkTimeoutAction.NONE
     }
 
     /** 若战斗结束后房主离开导致仅剩自己成为房主（亮蓝「开始匹配」+ 下排 3 个「等待加入」空槽），自动离队回主城 */

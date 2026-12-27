@@ -47,7 +47,7 @@ object SampleScripts {
                 " / 资源${cfg.doResource} / 烤箱${cfg.doCatOven} / 百货${cfg.doHamsterShop}" +
                 " / 强洗熔${cfg.doEquip}/${cfg.doEquipRefine}/${cfg.doEquipMelt} / 放技${cfg.doActiveSkillCast} / 星途${cfg.doStarPathUpgrade}" +
                 " / 喊话${cfg.doShout}(${cfg.shoutRepeatCount}×${cfg.shoutIntervalSec}s)" +
-                " / 打工[同意${cfg.autoAcceptInvite}/回城喊${cfg.doEndBattleShout}/续挂${cfg.continueWorkAfterDaily}/进本喊${cfg.doEnterDungeonShout}]"
+                " / 打工[同意${cfg.autoAcceptInvite}/回城喊${cfg.doEndBattleShout}/续挂${cfg.continueWorkAfterDaily}/进本喊${cfg.doEnterDungeonShout}/准超${if (cfg.enablePrepTimeout) "${cfg.prepTimeoutSec}s" else "关"}/战超${if (cfg.enableBattleTimeout) "${cfg.battleTimeoutSec}s" else "关"}]"
         )
 
         // 纯打工模式（未开启任何日常项）：跳过退托管与拒绝邀请，直接开邀请/托管并进入持续监听循环

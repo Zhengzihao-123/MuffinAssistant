@@ -29,7 +29,7 @@
 app/src/main/
 ├── assets/
 │   ├── recognition/muffin_recognition.json   # 声明式识别参数配置
-│   └── templates/muffin/                     # 720×1280 无损 PNG 模板（当前 115 张）
+│   └── templates/muffin/                     # 720×1280 无损 PNG 模板（当前 117 张）
 └── java/com/yourstudy/fufu/demo/
     ├── MainActivity.kt                       # Compose 入口与页签卡片 UI
     ├── data/config/MuffinConfigRepo.kt       # MuffinConfig + DataStore 读写与 sanitize
@@ -37,6 +37,7 @@ app/src/main/
     ├── data/input/AutoInputService.kt        # 无障碍点击/滑动/输入
     ├── data/ocr/                             # ML Kit 中文 OCR 封装与纯函数解析
     ├── data/overlay/                         # FloatingWindowService & HudFormatter
+    ├── data/update/                          # HotfixManager / AppUpdater / UpdateHttp
     ├── script/                               # PageDetector / ScriptDSL / ScriptEngine / SampleScripts
     ├── script/tasks/                         # 14 个独立任务模块与 TaskNav 导航收敛
     └── ui/MainViewModel.kt                   # 状态流、防抖持久化与运行入口
@@ -102,3 +103,9 @@ app/src/main/
 - **单模块验证**：真机排查某个任务时，只开启待测板块开关（其余保持关闭），跑完核对 `ScriptEngine` 日志并恢复开关。
 - **PR 范围**：尽量一次 PR 只解决一个问题或新增一个模块；涉及逻辑改动请附 `./gradlew :app:testDebugUnitTest --no-daemon` 结果；涉及游戏界面改动请说明验证环境（模拟器/机型、分辨率、DPI）。
 - **协议**：提交给本仓库的贡献默认按 [GPL-3.0](LICENSE) 协议开源。
+
+---
+
+## 7. 发布第 1 层资源热补丁说明
+
+- 若仅修复模板图或 `muffin_recognition.json`，可在 GitHub 创建标签为 **`hotfix-latest`** 的 **pre-release（预发布）**（避免影响正式版 `/releases/latest`），上传 `patch.zip`（仅含 `templates/<路径>.{png,webp,jpg,jpeg}` 或 `recognition/muffin_recognition.json`）与 `manifest.json`（`baseVersionCode` 须与目标 APK 的 `versionCode` 一致，例如 `v2.1.0` 为 `6`）。

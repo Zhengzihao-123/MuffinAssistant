@@ -1143,14 +1143,57 @@ class ScriptEngine(
                 var inBattle = false
                 var needsTownShout = false
                 var battleRound = 0
+                val timeoutEnabled = step.prepTimeoutSec > 0 || step.battleTimeoutSec > 0
+                val pollBudgetSec = when {
+                    step.battleTimeoutSec > 0 -> step.battleTimeoutSec
+                    step.prepTimeoutSec > 0 -> step.prepTimeoutSec
+                    else -> 0
+                }
+                var prepStartMs: Long? = null
+                var battleStartMs: Long? = null
+                var lastStatsPollMs = 0L
+                var lastKnownBattleSec: Int? = null
+                var lastLoggedBattleSec: Int? = null
+                var consecutiveStatsOcrFails = 0
+                var fallbackWarned = false
+                var lastTownStatsCheckMs = 0L
+
                 val battleTeamTpl = loadTemplate("muffin/btn_battle_team.png")
                 // 实测旧 btn_battle_team.png 含亮色背景角，在深眠域/中眠域/秘境深色背景仅 0.16–0.25；
                 // 新增紧裁旗帜内芯模板（深色背景 0.980–1.000），与旧模板 OR 兼容全亮度背景
                 val battleFlagTpl = loadTemplate("muffin/icon_battle_team_flag.png")
                 val likeAllTpl = loadTemplate("muffin/btn_like_all.png")
-                val battleTeamRoi = RelativeRect.fromBase720(625, 250, 95, 140)
+                val leaveTeamTpl = if (step.prepTimeoutSec > 0) loadTemplate("muffin/btn_likai_duiwu.png") else null
+                val teamBubbleTpl = if (step.prepTimeoutSec > 0) loadTemplate("muffin/icon_team_bubble_universal.png") else null
+                val statsExpandTpl = if (timeoutEnabled) {
+                    loadTemplate(com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_EXPAND)
+                } else null
+                val statsCollapseTpl = if (timeoutEnabled) {
+                    loadTemplate(com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_COLLAPSE)
+                } else null
+
+                val battleTeamRoi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.battleTeamRoi
+                val leaveTeamTopRoi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.leaveTeamTopRoi
+                val teamBubbleRoi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.teamBubbleSoloRoi
+                val statsExpandRoi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.statsExpandRoi
+                val statsCollapseRoi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.statsCollapseRoi
                 val likeAllRoi = RelativeRect.fromBase720(470, 750, 175, 85)
-                addLog("INFO", "【自动打工】进入持续监听循环（点击悬浮窗「停止」或「退出」可结束）")
+
+                fun resetTimeoutTimers(clearPrep: Boolean = true) {
+                    if (clearPrep) prepStartMs = null
+                    battleStartMs = null
+                    lastStatsPollMs = 0L
+                    lastKnownBattleSec = null
+                    lastLoggedBattleSec = null
+                    consecutiveStatsOcrFails = 0
+                    fallbackWarned = false
+                }
+
+                addLog(
+                    "INFO",
+                    "【自动打工】进入持续监听循环（准备超时=${if (step.prepTimeoutSec > 0) "${step.prepTimeoutSec}s" else "关"}，" +
+                        "战斗超时=${if (step.battleTimeoutSec > 0) "${step.battleTimeoutSec}s" else "关"}）"
+                )
                 while (true) {
                     checkStopped()
                     waitIfPaused()
@@ -1159,7 +1202,8 @@ class ScriptEngine(
                     executeSteps(step.onCleanup.steps)
                     // 2) 检测「组队邀请」弹窗并自动同意
                     executeSteps(step.onInvite.steps)
-                    // 3) 单帧检测主城 / 结算（一键全赞） / 副本战斗中
+                    // 3) 单帧检测主城 / 结算（一键全赞） / 副本战斗中 / 房间准备态
+                    var nowInRoom = false
                     val (nowInTown, nowInBattle, nowInSettlement) = withImageFrame { bitmap, grayFrame ->
                         val town = pageDetector.detect(bitmap, grayFrame) == LaunchPage.TOWN
                         val settlement = if (town || likeAllTpl == null) {
@@ -1185,23 +1229,243 @@ class ScriptEngine(
                             ).isNotEmpty()
                             flagHit || legacyHit
                         }
+                        if (!battle && !settlement && step.prepTimeoutSec > 0) {
+                            val leaveHit = leaveTeamTpl != null && matchImageWithMetrics(
+                                bitmap,
+                                grayFrame,
+                                leaveTeamTpl,
+                                RecognitionSpec("muffin/btn_likai_duiwu.png", 0.82, leaveTeamTopRoi)
+                            ).isNotEmpty()
+                            val bubbleHit = !leaveHit && teamBubbleTpl != null && matchImageWithMetrics(
+                                bitmap,
+                                grayFrame,
+                                teamBubbleTpl,
+                                RecognitionSpec("muffin/icon_team_bubble_universal.png", 0.85, teamBubbleRoi)
+                            ).isNotEmpty()
+                            nowInRoom = leaveHit || bubbleHit
+                        }
                         Triple(town, battle, settlement)
                     }
-                    if (nowInBattle && !inBattle) {
-                        inBattle = true
-                        needsTownShout = true
-                        battleRound++
-                        addLog("INFO", "【自动打工】检测到进入战斗（第 $battleRound 场）")
-                        if (step.enterShoutLines.isNotEmpty()) {
-                            val line = step.enterShoutLines[(battleRound - 1) % step.enterShoutLines.size]
-                            executeSteps(step.onEnterBattleShout(line).steps)
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    if (nowInBattle) {
+                        if (!inBattle) {
+                            inBattle = true
+                            needsTownShout = true
+                            battleRound++
+                            resetTimeoutTimers(clearPrep = false)
+                            battleStartMs = nowMs
+                            addLog("INFO", "【自动打工】检测到进入战斗（第 $battleRound 场）")
+                            if (step.enterShoutLines.isNotEmpty()) {
+                                val line = step.enterShoutLines[(battleRound - 1) % step.enterShoutLines.size]
+                                executeSteps(step.onEnterBattleShout(line).steps)
+                            }
+                            addLog("INFO", "【自动打工】战斗中，等待结算")
                         }
-                        addLog("INFO", "【自动打工】战斗中，等待结算")
+                        // 双源战斗超时：展开左侧统计面板并低频 OCR「战斗耗时 MM:SS」；连续失败 3 次自动回退系统时钟
+                        if (timeoutEnabled &&
+                            com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.shouldPollBattleStats(
+                                pollBudgetSec = pollBudgetSec,
+                                nowMs = nowMs,
+                                lastPollMs = lastStatsPollMs,
+                                lastKnownDurationSec = lastKnownBattleSec
+                            )
+                        ) {
+                            lastStatsPollMs = nowMs
+                            ensureOcrInitialized()
+                            var collapseHit = if (statsCollapseTpl != null) {
+                                withImageFrame { bitmap, grayFrame ->
+                                    val hits = matchImageWithMetrics(
+                                        bitmap,
+                                        grayFrame,
+                                        statsCollapseTpl,
+                                        RecognitionSpec(
+                                            com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_COLLAPSE,
+                                            0.85,
+                                            statsCollapseRoi
+                                        )
+                                    )
+                                    hits.firstOrNull()?.let { Triple(it, bitmap.width, bitmap.height) }
+                                }
+                            } else null
+
+                            // 若检测到被收起，点击 `>` 箭头重新展开（游戏会记住展开态，仅作防误触恢复）
+                            if (collapseHit == null && statsExpandTpl != null) {
+                                val expandPt = withImageFrame { bitmap, grayFrame ->
+                                    matchImageWithMetrics(
+                                        bitmap,
+                                        grayFrame,
+                                        statsExpandTpl,
+                                        RecognitionSpec(
+                                            com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_EXPAND,
+                                            0.85,
+                                            statsExpandRoi
+                                        )
+                                    ).firstOrNull()?.center
+                                }
+                                if (expandPt != null) {
+                                    input.tap(expandPt.x.toFloat(), expandPt.y.toFloat())
+                                    addLog("INFO", "【自动打工】战斗统计面板已收起 → 点击展开")
+                                    delay(400)
+                                    collapseHit = if (statsCollapseTpl != null) {
+                                        withImageFrame { bitmap, grayFrame ->
+                                            val hits = matchImageWithMetrics(
+                                                bitmap,
+                                                grayFrame,
+                                                statsCollapseTpl,
+                                                RecognitionSpec(
+                                                    com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_COLLAPSE,
+                                                    0.85,
+                                                    statsCollapseRoi
+                                                )
+                                            )
+                                            hits.firstOrNull()?.let { Triple(it, bitmap.width, bitmap.height) }
+                                        }
+                                    } else null
+                                }
+                            }
+
+                            var parsedSec: Int? = null
+                            if (collapseHit != null) {
+                                val (match, srcW, srcH) = collapseHit
+                                val headerRoi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.computeStatsHeaderRoi(
+                                    collapseLeftPx = match.rect.left,
+                                    collapseCenterYPx = match.center.y.toInt(),
+                                    srcW = srcW,
+                                    srcH = srcH
+                                )
+                                val frame = captureFrame()
+                                val regions = try {
+                                    ocr.recognizeRegions(frame, headerRoi)
+                                } catch (e: Exception) {
+                                    addLog("WARN", "【自动打工】战斗耗时 OCR 异常：${e.message}")
+                                    emptyList()
+                                } finally {
+                                    if (!frame.isRecycled) frame.recycle()
+                                }
+                                parsedSec = com.yourstudy.fufu.demo.data.ocr.parseBattleDurationSeconds(regions)
+                            }
+
+                            if (parsedSec != null) {
+                                consecutiveStatsOcrFails = 0
+                                fallbackWarned = false
+                                lastKnownBattleSec = parsedSec
+                                val mmss = com.yourstudy.fufu.demo.data.ocr.formatDurationMmSs(parsedSec)
+                                if (parsedSec > 0) {
+                                    prepStartMs = null
+                                    val isFirstOrNear = lastLoggedBattleSec == null ||
+                                        lastLoggedBattleSec == 0 ||
+                                        (step.battleTimeoutSec > 0 && step.battleTimeoutSec - parsedSec <= 15)
+                                    lastLoggedBattleSec = parsedSec
+                                    addLog(
+                                        if (isFirstOrNear) "INFO" else "DEBUG",
+                                        "【自动打工】战斗耗时 $mmss" +
+                                            if (step.battleTimeoutSec > 0) "（阈值 ${step.battleTimeoutSec}s）" else ""
+                                    )
+                                    if (step.battleTimeoutSec > 0 && parsedSec >= step.battleTimeoutSec) {
+                                        addLog("WARN", "【自动打工】战斗耗时 $mmss 已达超时阈值 ${step.battleTimeoutSec}s → 执行超时退队")
+                                        executeSteps(step.onBattleTimeout.steps)
+                                        inBattle = false
+                                        needsTownShout = true
+                                        resetTimeoutTimers(clearPrep = true)
+                                    }
+                                } else {
+                                    // 战斗耗时 00:00（如「等待队友准备就绪」）：归入准备阶段计时，不误触发战斗超时
+                                    if (prepStartMs == null) {
+                                        prepStartMs = nowMs
+                                        if (step.prepTimeoutSec > 0) {
+                                            addLog("INFO", "【自动打工】等待开战（00:00），开始准备阶段计时（阈值 ${step.prepTimeoutSec}s）")
+                                        }
+                                    }
+                                    val waitSec = ((nowMs - (prepStartMs ?: nowMs)) / 1000L)
+                                    if (step.prepTimeoutSec > 0 && waitSec >= step.prepTimeoutSec) {
+                                        addLog("WARN", "【自动打工】等待开战已达准备超时 ${waitSec}s（阈值 ${step.prepTimeoutSec}s）→ 执行超时离队")
+                                        executeSteps(step.onPrepTimeout.steps)
+                                        inBattle = false
+                                        needsTownShout = true
+                                        resetTimeoutTimers(clearPrep = true)
+                                    }
+                                }
+                            } else {
+                                consecutiveStatsOcrFails++
+                                val fallbackSec = battleStartMs?.let { ((nowMs - it) / 1000L).toInt() }
+                                if (consecutiveStatsOcrFails >= 3 && step.battleTimeoutSec > 0 && fallbackSec != null) {
+                                    if (!fallbackWarned) {
+                                        fallbackWarned = true
+                                        addLog("WARN", "【自动打工】战斗耗时 OCR 连续失败 $consecutiveStatsOcrFails 次，回退系统时钟计时")
+                                    }
+                                    if (fallbackSec >= step.battleTimeoutSec) {
+                                        addLog("WARN", "【自动打工】系统时钟兜底已达战斗超时 ${fallbackSec}s（阈值 ${step.battleTimeoutSec}s）→ 执行超时退队")
+                                        executeSteps(step.onBattleTimeout.steps)
+                                        inBattle = false
+                                        needsTownShout = true
+                                        resetTimeoutTimers(clearPrep = true)
+                                    }
+                                }
+                            }
+                        }
                     } else if (nowInSettlement) {
                         // 结算页先复位 inBattle，确保「5秒后自动准备」连打下一场时仍会重新进本喊话；保留 needsTownShout 至回城
                         inBattle = false
+                        resetTimeoutTimers(clearPrep = true)
+                    } else if (nowInRoom) {
+                        inBattle = false
+                        resetTimeoutTimers(clearPrep = false)
+                        if (prepStartMs == null) {
+                            prepStartMs = nowMs
+                            if (step.prepTimeoutSec > 0) {
+                                addLog("INFO", "【自动打工】进入房间等待，开始准备阶段计时（阈值 ${step.prepTimeoutSec}s）")
+                            }
+                        }
+                        val prepElapsedSec = (nowMs - (prepStartMs ?: nowMs)) / 1000L
+                        if (step.prepTimeoutSec > 0 && prepElapsedSec >= step.prepTimeoutSec) {
+                            addLog("WARN", "【自动打工】准备阶段等待 ${prepElapsedSec}s 已达超时阈值 ${step.prepTimeoutSec}s → 执行超时离队")
+                            executeSteps(step.onPrepTimeout.steps)
+                            needsTownShout = true
+                            resetTimeoutTimers(clearPrep = true)
+                        }
                     } else if (nowInTown) {
                         inBattle = false
+                        resetTimeoutTimers(clearPrep = true)
+                        // 按用户实测：游戏会记住左侧战斗统计展开状态，在主城初次展开并每 30s 巡检防误触收起
+                        if (com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.shouldCheckTownStatsExpand(
+                                timeoutEnabled = timeoutEnabled,
+                                nowMs = nowMs,
+                                lastCheckMs = lastTownStatsCheckMs
+                            ) && statsExpandTpl != null && statsCollapseTpl != null
+                        ) {
+                            lastTownStatsCheckMs = nowMs
+                            val expandPt = withImageFrame { bitmap, grayFrame ->
+                                val alreadyExpanded = matchImageWithMetrics(
+                                    bitmap,
+                                    grayFrame,
+                                    statsCollapseTpl,
+                                    RecognitionSpec(
+                                        com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_COLLAPSE,
+                                        0.85,
+                                        statsCollapseRoi
+                                    )
+                                ).isNotEmpty()
+                                if (alreadyExpanded) {
+                                    null
+                                } else {
+                                    matchImageWithMetrics(
+                                        bitmap,
+                                        grayFrame,
+                                        statsExpandTpl,
+                                        RecognitionSpec(
+                                            com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.TPL_STATS_EXPAND,
+                                            0.85,
+                                            statsExpandRoi
+                                        )
+                                    ).firstOrNull()?.center
+                                }
+                            }
+                            if (expandPt != null) {
+                                input.tap(expandPt.x.toFloat(), expandPt.y.toFloat())
+                                addLog("INFO", "【自动打工】主城展开左侧战斗统计面板（防后续误触收起）")
+                                delay(300)
+                            }
+                        }
                         if (needsTownShout) {
                             needsTownShout = false
                             addLog("INFO", "【自动打工】战斗结束已回到主城")
@@ -1608,7 +1872,22 @@ class ScriptEngine(
 
     private fun loadTemplate(name: String): Bitmap? {
         templateCache[name]?.let { return it }
-        val decoded = try {
+        val hotfixFile = runCatching {
+            com.yourstudy.fufu.demo.data.update.HotfixManager.get(context).resolveTemplateFile(name)
+        }.getOrNull()
+        val fromHotfix = if (hotfixFile != null) {
+            try {
+                BitmapFactory.decodeFile(hotfixFile.absolutePath)?.also {
+                    addLog("DEBUG", "模板命中热补丁: $name")
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ScriptEngine", "热补丁模板解码失败，回退内置: $name (${e.message})")
+                null
+            }
+        } else {
+            null
+        }
+        val decoded = fromHotfix ?: try {
             context.assets.open("templates/$name").use { input ->
                 android.graphics.BitmapFactory.decodeStream(input)
             }
@@ -1618,7 +1897,9 @@ class ScriptEngine(
         }
         if (decoded != null) {
             templateCache[name] = decoded
-            addLog("DEBUG", "模板解码缓存未命中，已解码: $name")
+            if (fromHotfix == null) {
+                addLog("DEBUG", "模板解码缓存未命中，已解码: $name")
+            }
         }
         return decoded
     }

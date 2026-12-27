@@ -39,8 +39,8 @@ android {
         applicationId = "com.yourstudy.fufu.demo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 6
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

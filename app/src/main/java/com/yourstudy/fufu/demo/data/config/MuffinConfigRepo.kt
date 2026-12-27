@@ -31,7 +31,11 @@ data class MuffinConfig(
     val enterShoutLine2: String = "麦芬小助手为您服务",
     val enterShoutLine3: String = "麦芬小助手为您服务",
     val enterShoutLine4: String = "麦芬小助手为您服务",
-    val doEndBattleShout: Boolean = true,       // 战斗结束回主页后自动发送上方「世界喊话」招人（后台循环待接入）
+    val doEndBattleShout: Boolean = true,       // 战斗结束回主页后自动发送上方「世界喊话」招人
+    val enablePrepTimeout: Boolean = false,     // 准备阶段超时退队（默认关，开启默认 120s）
+    val prepTimeoutSec: Int = DEFAULT_TIMEOUT_SEC,
+    val enableBattleTimeout: Boolean = false,   // 战斗阶段超时退队（默认关，开启默认 120s，优先读游戏「战斗耗时」）
+    val battleTimeoutSec: Int = DEFAULT_TIMEOUT_SEC,
     // 战斗组
     val doElong: Boolean = true,                // 开启恶龙日常
     val elongCount: Int = 3,                    // 恶龙场次 0-3（正常邀请+佣兵流程场次）
@@ -72,6 +76,8 @@ data class MuffinConfig(
     val autoDaily: Boolean = false,             // D5：每天 05:30 自动跑
     // 其他组
     val enableDetailedLog: Boolean = true,      // B4：控制 DEBUG 详细日志展示与保留
+    val autoCheckUpdate: Boolean = false,       // 启动时自动检查 GitHub 更新与资源补丁（默认关）
+    val githubMirrorPrefix: String = "",        // 可选 GitHub HTTPS 下载加速前缀（留空直连）
 ) {
     companion object {
         const val MIN_SHOUT_INTERVAL_SEC = 1
@@ -79,6 +85,9 @@ data class MuffinConfig(
         const val MIN_SHOUT_REPEAT = 1
         const val MAX_SHOUT_REPEAT = 20
         const val MAX_WORK_SHOUT_LEN = 25
+        const val MIN_TIMEOUT_SEC = 10
+        const val MAX_TIMEOUT_SEC = 3600
+        const val DEFAULT_TIMEOUT_SEC = 120
 
         val SHOUT_JOBS = listOf("剑士", "游侠", "法师", "刺客", "服事")
         val SHOUT_ROLES = listOf("输出", "坦克", "治疗", "辅助")
@@ -99,7 +108,10 @@ data class MuffinConfig(
             enterShoutLine1 = c.enterShoutLine1.take(MAX_WORK_SHOUT_LEN),
             enterShoutLine2 = c.enterShoutLine2.take(MAX_WORK_SHOUT_LEN),
             enterShoutLine3 = c.enterShoutLine3.take(MAX_WORK_SHOUT_LEN),
-            enterShoutLine4 = c.enterShoutLine4.take(MAX_WORK_SHOUT_LEN)
+            enterShoutLine4 = c.enterShoutLine4.take(MAX_WORK_SHOUT_LEN),
+            prepTimeoutSec = c.prepTimeoutSec.coerceIn(MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC),
+            battleTimeoutSec = c.battleTimeoutSec.coerceIn(MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC),
+            githubMirrorPrefix = c.githubMirrorPrefix.trim().take(200)
         )
     }
 }
@@ -161,8 +173,14 @@ class MuffinConfigRepo(private val context: Context) {
         val enterShoutLine3 = stringPreferencesKey("enter_shout_line_3")
         val enterShoutLine4 = stringPreferencesKey("enter_shout_line_4")
         val doEndBattleShout = booleanPreferencesKey("do_end_battle_shout")
+        val enablePrepTimeout = booleanPreferencesKey("enable_prep_timeout")
+        val prepTimeoutSec = intPreferencesKey("prep_timeout_sec")
+        val enableBattleTimeout = booleanPreferencesKey("enable_battle_timeout")
+        val battleTimeoutSec = intPreferencesKey("battle_timeout_sec")
         val auto = booleanPreferencesKey("auto_daily")
         val enableDetailedLog = booleanPreferencesKey("enable_detailed_log")
+        val autoCheckUpdate = booleanPreferencesKey("auto_check_update")
+        val githubMirrorPrefix = stringPreferencesKey("github_mirror_prefix")
     }
 
     val flow: Flow<MuffinConfig> = context.dataStore.data.map { p ->
@@ -186,6 +204,10 @@ class MuffinConfigRepo(private val context: Context) {
                 enterShoutLine3 = p[K.enterShoutLine3] ?: "麦芬小助手为您服务",
                 enterShoutLine4 = p[K.enterShoutLine4] ?: "麦芬小助手为您服务",
                 doEndBattleShout = p[K.doEndBattleShout] ?: true,
+                enablePrepTimeout = p[K.enablePrepTimeout] ?: false,
+                prepTimeoutSec = p[K.prepTimeoutSec] ?: MuffinConfig.DEFAULT_TIMEOUT_SEC,
+                enableBattleTimeout = p[K.enableBattleTimeout] ?: false,
+                battleTimeoutSec = p[K.battleTimeoutSec] ?: MuffinConfig.DEFAULT_TIMEOUT_SEC,
                 doElong = p[K.doElong] ?: true,
                 elongCount = p[K.elong] ?: 3,
                 doElongMatch = p[K.doElongMatch] ?: true,
@@ -223,6 +245,8 @@ class MuffinConfigRepo(private val context: Context) {
                 doStarPathUpgrade = p[K.doStarPathUpgrade] ?: true,
                 autoDaily = p[K.auto] ?: false,
                 enableDetailedLog = p[K.enableDetailedLog] ?: true,
+                autoCheckUpdate = p[K.autoCheckUpdate] ?: false,
+                githubMirrorPrefix = p[K.githubMirrorPrefix] ?: "",
             )
         )
     }
@@ -283,8 +307,14 @@ class MuffinConfigRepo(private val context: Context) {
             p[K.enterShoutLine3] = safe.enterShoutLine3
             p[K.enterShoutLine4] = safe.enterShoutLine4
             p[K.doEndBattleShout] = safe.doEndBattleShout
+            p[K.enablePrepTimeout] = safe.enablePrepTimeout
+            p[K.prepTimeoutSec] = safe.prepTimeoutSec
+            p[K.enableBattleTimeout] = safe.enableBattleTimeout
+            p[K.battleTimeoutSec] = safe.battleTimeoutSec
             p[K.auto] = safe.autoDaily
             p[K.enableDetailedLog] = safe.enableDetailedLog
+            p[K.autoCheckUpdate] = safe.autoCheckUpdate
+            p[K.githubMirrorPrefix] = safe.githubMirrorPrefix
         }
     }
 }

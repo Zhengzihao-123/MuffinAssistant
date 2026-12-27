@@ -24,6 +24,7 @@ import com.yourstudy.fufu.demo.data.ocr.OCREngine
 import com.yourstudy.fufu.demo.data.ocr.OcrTextRegion
 import com.yourstudy.fufu.demo.data.ocr.extractOcrFractions
 import com.yourstudy.fufu.demo.data.ocr.extractOcrNumbers
+import com.yourstudy.fufu.demo.data.ocr.parseBattleDurationSeconds
 import com.yourstudy.fufu.demo.script.ImageFinderImpl
 import com.yourstudy.fufu.demo.script.InputSimulator
 import com.yourstudy.fufu.demo.script.LaunchPage
@@ -712,7 +713,9 @@ class RecognitionLightweightDeviceTest {
                     "popup_tuoguan_summary.png",
                     "slot_empty_wait_join.png",
                     "btn_like_all.png",
-                    "icon_battle_team_flag.png"
+                    "icon_battle_team_flag.png",
+                    "icon_stats_arrow_expand.png",
+                    "icon_stats_arrow_collapse.png"
                 )) {
                     val bmp = appContext.assets.open("templates/muffin/$assetName").use {
                         BitmapFactory.decodeStream(it)
@@ -791,6 +794,41 @@ class RecognitionLightweightDeviceTest {
                 slotTpl.recycle()
                 screenWithoutSlot.recycle()
                 screenWithSlot.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun battleDurationOcr_readsHeaderFromRealPanelGeometry() {
+        runBlocking {
+            val ocr = OCREngine(appContext)
+            assertTrue("ML Kit 中文 OCR 初始化失败", ocr.init())
+            val screen = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(screen)
+            canvas.drawColor(Color.rgb(55, 75, 110))
+            // 模拟 6 人恶龙面板与 2 人主城面板顶栏文字
+            val panelPaint = Paint().apply { color = Color.rgb(66, 85, 109) }
+            canvas.drawRect(0f, 380f, 186f, 430f, panelPaint)
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(250, 248, 242)
+                textSize = 20f
+                isFakeBoldText = true
+            }
+            canvas.drawText("战斗耗时 02:11", 18f, 408f, textPaint)
+            try {
+                val roi = com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.computeStatsHeaderRoi(
+                    collapseLeftPx = 189,
+                    collapseCenterYPx = 406,
+                    srcW = 720,
+                    srcH = 1280
+                )
+                val regions = ocr.recognizeRegions(screen, roi)
+                val parsed = parseBattleDurationSeconds(regions)
+                Log.i("WorkTimeoutOcrTest", "regions=${regions.map { it.text }} parsed=$parsed")
+                assertEquals(131, parsed)
+            } finally {
+                screen.recycle()
+                ocr.release()
             }
         }
     }

@@ -438,23 +438,31 @@ class ScriptBuilder {
         )
     }
 
-    /** 持续打工监听循环（B7/打工核心）：持续响应清理、组队邀请、进本/结本状态转换直至手动停止 */
+    /** 持续打工监听循环（B7/打工核心）：持续响应清理、组队邀请、进本/结本状态转换及双源超时退队直至手动停止 */
     fun workLoop(
         pollIntervalMs: Long = 1500L,
         enterShoutLines: List<String> = emptyList(),
+        prepTimeoutSec: Int = 0,
+        battleTimeoutSec: Int = 0,
         onCleanup: ScriptBuilder.() -> Unit = {},
         onInvite: ScriptBuilder.() -> Unit = {},
         onEnterBattleShout: (String) -> Script = { Script(emptyList()) },
-        onBattleToTown: ScriptBuilder.() -> Unit = {}
+        onBattleToTown: ScriptBuilder.() -> Unit = {},
+        onPrepTimeout: ScriptBuilder.() -> Unit = {},
+        onBattleTimeout: ScriptBuilder.() -> Unit = {}
     ) {
         steps.add(
             WorkLoopStep(
                 pollIntervalMs = pollIntervalMs.coerceAtLeast(300L),
                 enterShoutLines = enterShoutLines,
+                prepTimeoutSec = prepTimeoutSec.coerceAtLeast(0),
+                battleTimeoutSec = battleTimeoutSec.coerceAtLeast(0),
                 onCleanup = ScriptBuilder().apply(onCleanup).build(),
                 onInvite = ScriptBuilder().apply(onInvite).build(),
                 onEnterBattleShout = onEnterBattleShout,
-                onBattleToTown = ScriptBuilder().apply(onBattleToTown).build()
+                onBattleToTown = ScriptBuilder().apply(onBattleToTown).build(),
+                onPrepTimeout = ScriptBuilder().apply(onPrepTimeout).build(),
+                onBattleTimeout = ScriptBuilder().apply(onBattleTimeout).build()
             )
         )
     }
@@ -625,10 +633,14 @@ data class ClickSavedTemplateStep(
 data class WorkLoopStep(
     val pollIntervalMs: Long = 1500L,
     val enterShoutLines: List<String> = emptyList(),
+    val prepTimeoutSec: Int = 0,
+    val battleTimeoutSec: Int = 0,
     val onCleanup: Script = Script(emptyList()),
     val onInvite: Script = Script(emptyList()),
     val onEnterBattleShout: (String) -> Script = { Script(emptyList()) },
-    val onBattleToTown: Script = Script(emptyList())
+    val onBattleToTown: Script = Script(emptyList()),
+    val onPrepTimeout: Script = Script(emptyList()),
+    val onBattleTimeout: Script = Script(emptyList())
 ) : Step()
 
 // === 动作辅助类（链式 API 由 Runner 解析）===

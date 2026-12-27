@@ -14,7 +14,19 @@ import com.yourstudy.fufu.demo.data.ocr.OCREngine
 import com.yourstudy.fufu.demo.data.overlay.FloatingWindowService
 import com.yourstudy.fufu.demo.data.screencap.MediaProjectionService
 import com.yourstudy.fufu.demo.data.screencap.ScreenCaptureHelper
+import com.yourstudy.fufu.demo.data.update.ApkDownloadResult
+import com.yourstudy.fufu.demo.data.update.AppUpdater
+import com.yourstudy.fufu.demo.data.update.HotfixApplyResult
+import com.yourstudy.fufu.demo.data.update.HotfixCheckResult
+import com.yourstudy.fufu.demo.data.update.HotfixManager
+import com.yourstudy.fufu.demo.data.update.HotfixManifest
+import com.yourstudy.fufu.demo.data.update.HotfixMeta
+import com.yourstudy.fufu.demo.data.update.ReleaseAsset
+import com.yourstudy.fufu.demo.data.update.ReleaseCheckResult
+import com.yourstudy.fufu.demo.data.update.ReleaseInfo
+import com.yourstudy.fufu.demo.data.update.UpdateConstants
 import com.yourstudy.fufu.demo.script.ImageFinderImpl
+import java.io.File
 import com.yourstudy.fufu.demo.script.InputSimulatorImpl
 import com.yourstudy.fufu.demo.script.OCREngineImpl
 import com.yourstudy.fufu.demo.script.SampleScripts
@@ -46,6 +58,26 @@ data class CaptureUiState(
     val projectionReady: Boolean = false
 )
 
+data class UpdateUiState(
+    val installedVersionCode: Int = 0,
+    val installedVersionName: String = "0.0.0",
+    val activeHotfix: HotfixMeta? = null,
+    val checking: Boolean = false,
+    val apkStatusText: String = "尚未检查更新",
+    val hotfixStatusText: String = "尚未检查资源补丁",
+    val availableRelease: ReleaseInfo? = null,
+    val availableApkAsset: ReleaseAsset? = null,
+    val availableSha256Asset: ReleaseAsset? = null,
+    val availableHotfix: HotfixManifest? = null,
+    val downloadingApk: Boolean = false,
+    val apkProgress: Int = 0,
+    val readyApkFile: File? = null,
+    val applyingHotfix: Boolean = false,
+    val hotfixProgress: Int = 0,
+    val errorMessage: String? = null,
+    val releasePageUrl: String = UpdateConstants.LATEST_RELEASE_PAGE
+)
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _uiState = MutableStateFlow(CaptureUiState())
@@ -54,6 +86,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val captureHelper = ScreenCaptureHelper(app)
     private val ocrEngine = OCREngine(app)
     private val dataImageFinder = DataImageFinder(app)
+    private val appUpdater = AppUpdater(app)
+    private val hotfixManager = HotfixManager.get(app)
+
+    private val _updateState = MutableStateFlow(UpdateUiState())
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    sealed class UpdateAction {
+        data class RequestInstallUnknownApps(val intent: Intent) : UpdateAction()
+        data class LaunchApkInstaller(val intent: Intent) : UpdateAction()
+    }
+
+    private val _updateAction = MutableStateFlow<UpdateAction?>(null)
+    val updateAction: StateFlow<UpdateAction?> = _updateAction.asStateFlow()
+
+    private var pendingInstallAfterPermission = false
+    private var updateJob: Job? = null
 
     sealed class RunAction {
         data object RequestProjection : RunAction()
@@ -94,7 +142,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             enterShoutLine1 = current.enterShoutLine1,
             enterShoutLine2 = current.enterShoutLine2,
             enterShoutLine3 = current.enterShoutLine3,
-            enterShoutLine4 = current.enterShoutLine4
+            enterShoutLine4 = current.enterShoutLine4,
+            prepTimeoutSec = current.prepTimeoutSec,
+            battleTimeoutSec = current.battleTimeoutSec,
+            githubMirrorPrefix = current.githubMirrorPrefix
         ) == current && (
             safe.shoutText != current.shoutText ||
                 safe.shoutPrefix != current.shoutPrefix ||
@@ -104,7 +155,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 safe.enterShoutLine1 != current.enterShoutLine1 ||
                 safe.enterShoutLine2 != current.enterShoutLine2 ||
                 safe.enterShoutLine3 != current.enterShoutLine3 ||
-                safe.enterShoutLine4 != current.enterShoutLine4
+                safe.enterShoutLine4 != current.enterShoutLine4 ||
+                safe.prepTimeoutSec != current.prepTimeoutSec ||
+                safe.battleTimeoutSec != current.battleTimeoutSec ||
+                safe.githubMirrorPrefix != current.githubMirrorPrefix
             )
         val prevAutoDaily = lastScheduledAutoDaily ?: current.autoDaily
 
@@ -165,6 +219,267 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runTestScript(resetStall = true)
     }
 
+    fun consumeUpdateAction() {
+        _updateAction.value = null
+    }
+
+    fun refreshUpdateMetadata() {
+        val (code, name) = appUpdater.getInstalledVersion()
+        val meta = hotfixManager.getActiveMeta(code)
+        _updateState.update {
+            it.copy(
+                installedVersionCode = code,
+                installedVersionName = name,
+                activeHotfix = meta
+            )
+        }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_updateState.value.checking || _updateState.value.downloadingApk || _updateState.value.applyingHotfix) {
+            return
+        }
+        updateJob = viewModelScope.launch {
+            val (code, name) = appUpdater.getInstalledVersion()
+            val mirror = config.value.githubMirrorPrefix
+            val activeMeta = hotfixManager.getActiveMeta(code)
+            _updateState.update {
+                it.copy(
+                    installedVersionCode = code,
+                    installedVersionName = name,
+                    activeHotfix = activeMeta,
+                    checking = true,
+                    errorMessage = null,
+                    apkStatusText = "正在检查 GitHub 新版本...",
+                    hotfixStatusText = "正在检查资源热补丁..."
+                )
+            }
+
+            val releaseRes = appUpdater.checkLatestRelease()
+            val hotfixRes = hotfixManager.checkManifest(code, mirrorPrefix = mirror)
+            val refreshedMeta = hotfixManager.getActiveMeta(code)
+
+            val apkStatus: String
+            var availRelease: ReleaseInfo? = null
+            var availApk: ReleaseAsset? = null
+            var availSha: ReleaseAsset? = null
+            var releasePage = UpdateConstants.LATEST_RELEASE_PAGE
+            var err: String? = null
+
+            when (releaseRes) {
+                is ReleaseCheckResult.UpToDate -> {
+                    apkStatus = "应用已是最新版本（v${releaseRes.currentVersion}）"
+                }
+                is ReleaseCheckResult.UpdateAvailable -> {
+                    availRelease = releaseRes.release
+                    availApk = releaseRes.apkAsset
+                    availSha = releaseRes.sha256Asset
+                    releasePage = releaseRes.release.htmlUrl
+                    apkStatus = if (availApk != null) {
+                        val sizeMb = availApk.sizeBytes / (1024.0 * 1024.0)
+                        "发现新版本 ${releaseRes.release.tagName}（当前 v${releaseRes.currentVersion}，安装包约 %.1f MB）".format(sizeMb)
+                    } else {
+                        "发现新版本 ${releaseRes.release.tagName}（未匹配当前设备 ABI，请用浏览器下载）"
+                    }
+                }
+                is ReleaseCheckResult.Error -> {
+                    apkStatus = "检查应用版本失败"
+                    if (!silent) err = releaseRes.message
+                }
+            }
+
+            val hotfixStatus: String
+            var availHotfix: HotfixManifest? = null
+            when (hotfixRes) {
+                HotfixCheckResult.NoHotfixPublished -> {
+                    hotfixStatus = if (refreshedMeta != null) {
+                        "暂无新资源补丁（当前 #${refreshedMeta.patchVersion}）"
+                    } else {
+                        "暂无可用资源补丁（使用内置资源）"
+                    }
+                }
+                is HotfixCheckResult.UpToDate -> {
+                    hotfixStatus = if (hotfixRes.activePatchVersion > 0) {
+                        "资源补丁已是最新（#${hotfixRes.activePatchVersion}）"
+                    } else {
+                        "当前资源已是最新"
+                    }
+                }
+                is HotfixCheckResult.IncompatibleBase -> {
+                    hotfixStatus = "检测到补丁 #${hotfixRes.manifest.patchVersion}（需 build ${hotfixRes.manifest.baseVersionCode}，当前 build ${hotfixRes.installedVersionCode}）"
+                }
+                is HotfixCheckResult.Available -> {
+                    availHotfix = hotfixRes.manifest
+                    hotfixStatus = "发现资源热补丁 #${hotfixRes.manifest.patchVersion}" +
+                        if (hotfixRes.manifest.note.isNotBlank()) "：${hotfixRes.manifest.note}" else ""
+                }
+                is HotfixCheckResult.Error -> {
+                    hotfixStatus = "检查资源补丁失败"
+                    if (!silent && err == null) err = hotfixRes.message
+                }
+            }
+
+            _updateState.update {
+                it.copy(
+                    checking = false,
+                    activeHotfix = refreshedMeta,
+                    apkStatusText = apkStatus,
+                    hotfixStatusText = hotfixStatus,
+                    availableRelease = availRelease,
+                    availableApkAsset = availApk,
+                    availableSha256Asset = availSha,
+                    availableHotfix = availHotfix,
+                    releasePageUrl = releasePage,
+                    errorMessage = err
+                )
+            }
+        }
+    }
+
+    fun applyHotfix() {
+        val manifest = _updateState.value.availableHotfix ?: return
+        if (currentEngine?.state?.value == ScriptEngine.State.RUNNING ||
+            currentEngine?.state?.value == ScriptEngine.State.PAUSED
+        ) {
+            _updateState.update { it.copy(errorMessage = "脚本运行中，请先停止后再应用资源补丁") }
+            return
+        }
+        if (_updateState.value.applyingHotfix) return
+        val (code, _) = appUpdater.getInstalledVersion()
+        val mirror = config.value.githubMirrorPrefix
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(applyingHotfix = true, hotfixProgress = 0, errorMessage = null, hotfixStatusText = "正在下载并校验资源补丁...")
+            }
+            when (
+                val res = hotfixManager.downloadAndApply(
+                    manifest = manifest,
+                    installedVersionCode = code,
+                    mirrorPrefix = mirror,
+                    onProgress = { pct -> _updateState.update { st -> st.copy(hotfixProgress = pct) } }
+                )
+            ) {
+                is HotfixApplyResult.Applied -> {
+                    appendLocal("INFO", "已应用资源热补丁 #${res.meta.patchVersion}（${res.fileCount} 个文件）")
+                    _updateState.update {
+                        it.copy(
+                            applyingHotfix = false,
+                            hotfixProgress = 100,
+                            activeHotfix = res.meta,
+                            availableHotfix = null,
+                            hotfixStatusText = "已应用资源补丁 #${res.meta.patchVersion}（${res.fileCount} 个文件，下次运行生效）"
+                        )
+                    }
+                }
+                is HotfixApplyResult.Failed -> {
+                    _updateState.update {
+                        it.copy(
+                            applyingHotfix = false,
+                            hotfixStatusText = "资源补丁应用失败",
+                            errorMessage = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearHotfix() {
+        if (currentEngine?.state?.value == ScriptEngine.State.RUNNING ||
+            currentEngine?.state?.value == ScriptEngine.State.PAUSED
+        ) {
+            _updateState.update { it.copy(errorMessage = "脚本运行中，请先停止后再清除热补丁") }
+            return
+        }
+        hotfixManager.clearHotfix()
+        appendLocal("INFO", "已清除本地热补丁，回退内置资源")
+        _updateState.update {
+            it.copy(
+                activeHotfix = null,
+                hotfixStatusText = "已清除本地热补丁，回退使用内置资源",
+                errorMessage = null
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val st = _updateState.value
+        val ready = st.readyApkFile
+        if (ready != null && ready.isFile && ready.length() > 0L) {
+            launchInstallerOrRequestPermission(ready)
+            return
+        }
+        val release = st.availableRelease ?: return
+        val apkAsset = st.availableApkAsset ?: return
+        if (st.downloadingApk) return
+
+        val mirror = config.value.githubMirrorPrefix
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    downloadingApk = true,
+                    apkProgress = 0,
+                    errorMessage = null,
+                    apkStatusText = "正在下载 ${release.tagName}..."
+                )
+            }
+            when (
+                val res = appUpdater.downloadAndVerifyApk(
+                    release = release,
+                    apkAsset = apkAsset,
+                    sha256Asset = st.availableSha256Asset,
+                    mirrorPrefix = mirror,
+                    onProgress = { pct -> _updateState.update { cur -> cur.copy(apkProgress = pct) } }
+                )
+            ) {
+                is ApkDownloadResult.Ready -> {
+                    _updateState.update {
+                        it.copy(
+                            downloadingApk = false,
+                            apkProgress = 100,
+                            readyApkFile = res.apkFile,
+                            apkStatusText = "${res.versionName} 下载并校验通过，准备安装"
+                        )
+                    }
+                    launchInstallerOrRequestPermission(res.apkFile)
+                }
+                is ApkDownloadResult.Failed -> {
+                    _updateState.update {
+                        it.copy(
+                            downloadingApk = false,
+                            apkStatusText = "下载或校验未通过",
+                            errorMessage = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchInstallerOrRequestPermission(apkFile: File) {
+        if (!appUpdater.canInstallPackages()) {
+            pendingInstallAfterPermission = true
+            _updateState.update {
+                it.copy(errorMessage = "请先允许『安装未知应用』权限，返回后将自动继续安装")
+            }
+            _updateAction.value = UpdateAction.RequestInstallUnknownApps(
+                appUpdater.createInstallUnknownAppsIntent()
+            )
+            return
+        }
+        pendingInstallAfterPermission = false
+        _updateAction.value = UpdateAction.LaunchApkInstaller(appUpdater.createInstallApkIntent(apkFile))
+    }
+
+    fun onInstallPermissionReturned() {
+        val ready = _updateState.value.readyApkFile
+        if (pendingInstallAfterPermission && appUpdater.canInstallPackages() && ready != null && ready.isFile) {
+            pendingInstallAfterPermission = false
+            _updateState.update { it.copy(errorMessage = null) }
+            _updateAction.value = UpdateAction.LaunchApkInstaller(appUpdater.createInstallApkIntent(ready))
+        }
+    }
+
     fun consumeRunAction() {
         _runAction.value = null
     }
@@ -206,7 +521,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _uiState.update { it.copy(ocrReady = true) }
         }
         viewModelScope.launch {
-            lastScheduledAutoDaily = configRepo.flow.first().autoDaily
+            val initialCfg = configRepo.flow.first()
+            lastScheduledAutoDaily = initialCfg.autoDaily
+            refreshUpdateMetadata()
+            withContext(Dispatchers.IO) {
+                appUpdater.cleanupOldDownloads()
+            }
+            if (initialCfg.autoCheckUpdate) {
+                checkForUpdates(silent = true)
+            }
         }
         // 悬浮窗按钮回调（C 阶段 + B2 统一走 requestRun）
         FloatingWindowService.onRun = { requestRun("悬浮窗触发") }

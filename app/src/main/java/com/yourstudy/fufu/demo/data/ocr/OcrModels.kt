@@ -331,3 +331,52 @@ fun extractOcrNumbers(
     }
     return out
 }
+
+private val BATTLE_DURATION_REGEX = Regex("""(?<!\d)([0-9OoIl]{1,2})\s*[:：;]\s*([0-9OoIl]{2})(?!\d)""")
+
+/**
+ * 解析游戏内左侧统计面板顶部「战斗耗时 MM:SS」为总秒数（纯 Kotlin，JVM 单测可直接验证）。
+ * - 归一化全角冒号、常见 OCR 混淆字符（仅限时间段 token 内：`O/o→0`、`l/I→1`）
+ * - 校验秒数在 `0..59`、分钟在 `0..99`，避免把 DPS 小数、等级或乱码误认成耗时
+ */
+fun parseBattleDurationSeconds(raw: String): Int? {
+    if (raw.isBlank()) return null
+    val normalized = normalizeOcrText(raw)
+    val match = BATTLE_DURATION_REGEX.find(normalized) ?: return null
+    val minStr = match.groupValues[1]
+        .replace('O', '0').replace('o', '0')
+        .replace('l', '1').replace('I', '1')
+    val secStr = match.groupValues[2]
+        .replace('O', '0').replace('o', '0')
+        .replace('l', '1').replace('I', '1')
+    val minutes = minStr.toIntOrNull() ?: return null
+    val seconds = secStr.toIntOrNull() ?: return null
+    if (minutes !in 0..99 || seconds !in 0..59) return null
+    return minutes * 60 + seconds
+}
+
+/**
+ * 从 OCR 区域列表提取「战斗耗时 MM:SS」秒数：优先包含「战斗/耗时」关键字的行，否则扫描全部有效行。
+ */
+fun parseBattleDurationSeconds(
+    regions: List<OcrTextRegion>,
+    minScore: Float = 0f
+): Int? {
+    val valid = regions.filter { !it.score.isNaN() && it.score >= minScore }
+    if (valid.isEmpty()) return null
+    val prioritized = valid.filter { r ->
+        val t = normalizeOcrText(r.text)
+        t.contains("战斗") || t.contains("耗时")
+    }
+    for (r in prioritized) {
+        parseBattleDurationSeconds(r.text)?.let { return it }
+    }
+    val combined = valid.joinToString(" ") { it.text }
+    return parseBattleDurationSeconds(combined)
+}
+
+/** 将秒数格式化为 `MM:SS` 便于日志展示。 */
+fun formatDurationMmSs(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    return "%02d:%02d".format(safe / 60, safe % 60)
+}

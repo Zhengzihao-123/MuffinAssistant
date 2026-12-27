@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -69,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yourstudy.fufu.demo.data.config.MuffinConfig
 import com.yourstudy.fufu.demo.data.overlay.FloatingWindowService
 import com.yourstudy.fufu.demo.ui.MainViewModel
+import com.yourstudy.fufu.demo.ui.UpdateUiState
 
 class MainActivity : ComponentActivity() {
 
@@ -156,6 +159,8 @@ fun CaptureScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
     val runAction by viewModel.runAction.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateAction by viewModel.updateAction.collectAsStateWithLifecycle()
     val cfg by viewModel.config.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(ConfigTab.WORK.ordinal) }
@@ -200,7 +205,22 @@ fun CaptureScreen(
         }
     }
 
-    // 从系统设置页返回时：处理悬浮窗授权后自动启动，以及无障碍授权自动续跑
+    // 应用内更新：安装未知来源授权与 APK 安装器拉起
+    LaunchedEffect(updateAction) {
+        when (val action = updateAction) {
+            is MainViewModel.UpdateAction.RequestInstallUnknownApps -> {
+                viewModel.consumeUpdateAction()
+                runCatching { context.startActivity(action.intent) }
+            }
+            is MainViewModel.UpdateAction.LaunchApkInstaller -> {
+                viewModel.consumeUpdateAction()
+                runCatching { context.startActivity(action.intent) }
+            }
+            null -> Unit
+        }
+    }
+
+    // 从系统设置页返回时：处理悬浮窗授权后自动启动、无障碍授权自动续跑、未知来源安装权限续装
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -213,6 +233,8 @@ fun CaptureScreen(
                     }
                 }
                 viewModel.onAccessibilityReturned()
+                viewModel.onInstallPermissionReturned()
+                viewModel.refreshUpdateMetadata()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -337,7 +359,18 @@ fun CaptureScreen(
                             ConfigTab.BATTLE -> BattleGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
                             ConfigTab.GUILD -> GuildGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
                             ConfigTab.DAILY -> DailyGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
-                            ConfigTab.OTHER -> OtherGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                            ConfigTab.OTHER -> {
+                                OtherGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                                UpdateAndHotfixCard(
+                                    cfg = cfg,
+                                    updateState = updateState,
+                                    onUpdateConfig = viewModel::saveConfig,
+                                    onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                                    onDownloadInstallApk = viewModel::downloadAndInstallUpdate,
+                                    onApplyHotfix = viewModel::applyHotfix,
+                                    onClearHotfix = viewModel::clearHotfix
+                                )
+                            }
                             ConfigTab.LOG -> Unit
                         }
                     }
@@ -587,6 +620,73 @@ private fun WorkGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) {
                 onUpdate(cfg.copy(enterShoutLine4 = it.take(MuffinConfig.MAX_WORK_SHOUT_LEN)))
             }
         }
+
+        TimeoutStrategyCard(cfg = cfg, onUpdate = onUpdate)
+    }
+}
+
+@Composable
+private fun TimeoutStrategyCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) {
+    var prepInput by remember(cfg.prepTimeoutSec) { mutableStateOf(cfg.prepTimeoutSec.toString()) }
+    var battleInput by remember(cfg.battleTimeoutSec) { mutableStateOf(cfg.battleTimeoutSec.toString()) }
+    val summary = buildString {
+        append("准备")
+        append(if (cfg.enablePrepTimeout) "${cfg.prepTimeoutSec}s" else "关")
+        append(" · 战斗")
+        append(if (cfg.enableBattleTimeout) "${cfg.battleTimeoutSec}s" else "关")
+    }
+
+    GroupedConfigCard(title = "超时与退队策略", summary = summary) {
+        ConfigSwitchRow(
+            label = "准备阶段超时退队",
+            subtitle = "房间等待或「战斗耗时 00:00」未开战时按系统时钟计时",
+            checked = cfg.enablePrepTimeout,
+            onCheckedChange = { onUpdate(cfg.copy(enablePrepTimeout = it)) }
+        )
+        OutlinedTextField(
+            value = prepInput,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(4)
+                prepInput = digits
+                val parsed = digits.toIntOrNull()
+                if (parsed != null && parsed in MuffinConfig.MIN_TIMEOUT_SEC..MuffinConfig.MAX_TIMEOUT_SEC) {
+                    onUpdate(cfg.copy(prepTimeoutSec = parsed))
+                }
+            },
+            label = { Text("准备阶段超时（秒，${MuffinConfig.MIN_TIMEOUT_SEC}~${MuffinConfig.MAX_TIMEOUT_SEC}，默认 120）") },
+            enabled = cfg.enablePrepTimeout,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        ConfigSwitchRow(
+            label = "战斗阶段超时退队",
+            subtitle = "优先读取左侧「战斗耗时」面板；连续识别失败自动回退系统时钟",
+            checked = cfg.enableBattleTimeout,
+            onCheckedChange = { onUpdate(cfg.copy(enableBattleTimeout = it)) }
+        )
+        OutlinedTextField(
+            value = battleInput,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(4)
+                battleInput = digits
+                val parsed = digits.toIntOrNull()
+                if (parsed != null && parsed in MuffinConfig.MIN_TIMEOUT_SEC..MuffinConfig.MAX_TIMEOUT_SEC) {
+                    onUpdate(cfg.copy(battleTimeoutSec = parsed))
+                }
+            },
+            label = { Text("战斗阶段超时（秒，${MuffinConfig.MIN_TIMEOUT_SEC}~${MuffinConfig.MAX_TIMEOUT_SEC}，默认 120）") },
+            enabled = cfg.enableBattleTimeout,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            "说明：默认关闭；开启后默认 120 秒（2 分钟）。立即退队、死亡退队等暂留待后续版本。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -912,6 +1012,167 @@ private fun OtherGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
             subtitle = "关闭后不保留调试细节，仅显示主流程日志",
             checked = cfg.enableDetailedLog,
             onCheckedChange = { onUpdate(cfg.copy(enableDetailedLog = it)) }
+        )
+    }
+}
+
+@Composable
+private fun UpdateAndHotfixCard(
+    cfg: MuffinConfig,
+    updateState: UpdateUiState,
+    onUpdateConfig: (MuffinConfig) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadInstallApk: () -> Unit,
+    onApplyHotfix: () -> Unit,
+    onClearHotfix: () -> Unit
+) {
+    val context = LocalContext.current
+    val patchLabel = updateState.activeHotfix?.let { "补丁 #${it.patchVersion}" } ?: "内置资源"
+    val summary = "v${updateState.installedVersionName} · $patchLabel"
+    val openBrowser = { url: String ->
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    GroupedConfigCard(title = "更新与热更（GitHub）", summary = summary) {
+        Text(
+            "应用版本：v${updateState.installedVersionName}（build ${updateState.installedVersionCode}）",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            if (updateState.activeHotfix != null) {
+                "资源补丁：#${updateState.activeHotfix.patchVersion}（基于 build ${updateState.activeHotfix.baseVersionCode}）"
+            } else {
+                "资源补丁：未安装（使用 APK 内置模板与识别配置）"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        ConfigSwitchRow(
+            label = "启动时自动检查更新",
+            subtitle = "仅向 GitHub 请求版本与补丁清单，不上传任何个人或游戏信息",
+            checked = cfg.autoCheckUpdate,
+            onCheckedChange = { onUpdateConfig(cfg.copy(autoCheckUpdate = it)) }
+        )
+        OutlinedTextField(
+            value = cfg.githubMirrorPrefix,
+            onValueChange = { onUpdateConfig(cfg.copy(githubMirrorPrefix = it)) },
+            label = { Text("GitHub 下载加速前缀（选填）") },
+            placeholder = { Text("留空直连，仅支持 https://") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            "应用更新：${updateState.apkStatusText}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "资源补丁：${updateState.hotfixStatusText}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        updateState.errorMessage?.let { err ->
+            Text(
+                err,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (updateState.checking) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        if (updateState.downloadingApk) {
+            LinearProgressIndicator(
+                progress = { updateState.apkProgress / 100f },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "正在下载安装包：${updateState.apkProgress}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (updateState.applyingHotfix) {
+            LinearProgressIndicator(
+                progress = { updateState.hotfixProgress / 100f },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "正在下载资源补丁：${updateState.hotfixProgress}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onCheckUpdates,
+                enabled = !updateState.checking && !updateState.downloadingApk && !updateState.applyingHotfix,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (updateState.checking) "检查中..." else "检查更新", maxLines = 1)
+            }
+            TextButton(onClick = { openBrowser(updateState.releasePageUrl) }) {
+                Text("发布页", maxLines = 1)
+            }
+        }
+        updateState.availableRelease?.let { release ->
+            if (release.body.isNotBlank()) {
+                Text(
+                    release.body.take(260) + if (release.body.length > 260) "..." else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (updateState.availableApkAsset != null || updateState.readyApkFile != null) {
+                    Button(
+                        onClick = onDownloadInstallApk,
+                        enabled = !updateState.downloadingApk,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            if (updateState.readyApkFile != null) "安装 ${release.tagName}"
+                            else "下载并安装 ${release.tagName}",
+                            maxLines = 1
+                        )
+                    }
+                }
+                OutlinedButton(onClick = { openBrowser(release.htmlUrl) }) {
+                    Text("浏览器下载", maxLines = 1)
+                }
+            }
+        }
+        updateState.availableHotfix?.let { manifest ->
+            Button(
+                onClick = onApplyHotfix,
+                enabled = !updateState.applyingHotfix,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("应用资源补丁 #${manifest.patchVersion}", maxLines = 1)
+            }
+        }
+        if (updateState.activeHotfix != null) {
+            OutlinedButton(
+                onClick = onClearHotfix,
+                enabled = !updateState.applyingHotfix,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("清除本地热补丁（回退内置）", maxLines = 1)
+            }
+        }
+        Text(
+            "提示：覆盖安装新版 APK 后，请在系统设置确认「无障碍服务」仍处于开启状态。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

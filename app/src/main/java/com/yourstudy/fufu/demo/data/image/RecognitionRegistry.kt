@@ -2,6 +2,7 @@ package com.yourstudy.fufu.demo.data.image
 
 import android.content.Context
 import android.util.Log
+import com.yourstudy.fufu.demo.data.update.HotfixManager
 import java.util.concurrent.ConcurrentHashMap
 
 /** 声明式识别条目模式。 */
@@ -69,9 +70,26 @@ class RecognitionRegistry(private val targets: Map<String, RecognitionTarget>) {
         ): RecognitionRegistry {
             cache[assetPath]?.let { return it }
             val loaded = try {
-                val jsonText = context.assets.open(assetPath).bufferedReader().use { it.readText() }
-                val parsed = parseRecognitionJson(jsonText)
-                Log.i(TAG, "已加载识别注册表 $assetPath: ${parsed.size} 条目")
+                val hotfixText = if (assetPath == DEFAULT_ASSET_PATH) {
+                    runCatching { HotfixManager.get(context).resolveRecognitionJsonText() }.getOrNull()
+                } else {
+                    null
+                }
+                val parsed = if (hotfixText != null) {
+                    val hotParsed = parseRecognitionJson(hotfixText)
+                    if (hotParsed.isNotEmpty()) {
+                        Log.i(TAG, "已加载热更识别注册表: ${hotParsed.size} 条目")
+                        hotParsed
+                    } else {
+                        val fallbackText = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                        parseRecognitionJson(fallbackText)
+                    }
+                } else {
+                    val jsonText = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                    val assetParsed = parseRecognitionJson(jsonText)
+                    Log.i(TAG, "已加载识别注册表 $assetPath: ${assetParsed.size} 条目")
+                    assetParsed
+                }
                 RecognitionRegistry(parsed)
             } catch (t: Throwable) {
                 Log.w(TAG, "加载识别注册表失败($assetPath)，回退空表: ${t.message}")
@@ -93,9 +111,14 @@ class RecognitionRegistry(private val targets: Map<String, RecognitionTarget>) {
  * 2. 直接条目映射 `{ "id": { ... } }`
  * 对非法 JSON 返回空映射；单条目非法字段安全回退默认值。
  */
+internal fun parseJsonObject(json: String): Map<String, Any?>? {
+    if (json.isBlank()) return null
+    return runCatching { SimpleJsonParser(json).parseRootObject() }.getOrNull()
+}
+
 fun parseRecognitionJson(json: String): Map<String, RecognitionTarget> {
     if (json.isBlank()) return emptyMap()
-    val root = runCatching { SimpleJsonParser(json).parseRootObject() }.getOrNull() ?: return emptyMap()
+    val root = parseJsonObject(json) ?: return emptyMap()
     val out = LinkedHashMap<String, RecognitionTarget>()
 
     val targetsNode = root["targets"]
