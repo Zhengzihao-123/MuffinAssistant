@@ -862,6 +862,18 @@ object BattleTasks {
                 dismissConfirmPopup()
                 sleep(800)
             }
+            ifExists("muffin/icon_team_bubble_universal.png", threshold = 0.85, roi = teamBubbleRoi) {
+                findImage("muffin/icon_team_bubble_universal.png", threshold = 0.85, roi = teamBubbleRoi).click()
+                log("$stageLabel：点通用「正在组」气泡进队面板")
+                sleep(2000)
+                ifExists("muffin/btn_likai_duiwu.png") {
+                    findImage("muffin/btn_likai_duiwu.png").click()
+                    log("$stageLabel：离开队伍（通用气泡兜底）")
+                    sleep(1500)
+                    dismissConfirmPopup()
+                    sleep(800)
+                }
+            }
             ifExists("muffin/icon_team_bubble.png", threshold = 0.85) {
                 findImage("muffin/icon_team_bubble.png", threshold = 0.85).click()
                 log("$stageLabel：点正在组队气泡进队面板")

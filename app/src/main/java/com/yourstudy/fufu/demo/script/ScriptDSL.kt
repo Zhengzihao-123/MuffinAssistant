@@ -257,6 +257,21 @@ class ScriptBuilder {
         steps.add(IfTextExistsStep(query, roi, exact, minScore, inner))
     }
 
+    /**
+     * 安全 OCR 关键词门控：拼接 [roi] 内识别文本，仅当不包含任一 [excludeKeywords] 且包含至少一个
+     * [includeKeywords] 时执行 [block] 一次（防多词同框连点，且在运行时硬阻断付费/重置/解散等危险词）。
+     */
+    fun ifTextMatchGate(
+        includeKeywords: List<String>,
+        excludeKeywords: List<String> = emptyList(),
+        roi: RelativeRect? = null,
+        minScore: Float = 0f,
+        block: ScriptBuilder.() -> Unit
+    ) {
+        val inner = ScriptBuilder().apply(block).build()
+        steps.add(IfTextMatchGateStep(includeKeywords, excludeKeywords, roi, minScore, inner))
+    }
+
     /** 重复执行 [block] 并轮询截帧检查，直至 OCR 在 [roi] 内识别到 [query] 或达到 [maxAttempts] 次动作 */
     fun repeatUntilText(
         query: String,
@@ -515,6 +530,13 @@ data class IfTextExistsStep(
     val query: String,
     val roi: RelativeRect? = null,
     val exact: Boolean = false,
+    val minScore: Float = 0f,
+    val inner: Script
+) : Step()
+data class IfTextMatchGateStep(
+    val includeKeywords: List<String>,
+    val excludeKeywords: List<String> = emptyList(),
+    val roi: RelativeRect? = null,
     val minScore: Float = 0f,
     val inner: Script
 ) : Step()

@@ -786,6 +786,27 @@ class ScriptEngine(
                     addLog("INFO", "条件不满足 (未找到文字 '${step.query}')，跳过")
                 }
             }
+            is IfTextMatchGateStep -> {
+                var fullText = ""
+                withOcrFrame(step.roi) { _, regions ->
+                    fullText = regions
+                        .filter { it.score >= step.minScore }
+                        .joinToString("\n") { it.text }
+                }
+                val blocked = step.excludeKeywords.firstOrNull { fullText.contains(it) }
+                val matched = if (blocked == null) {
+                    step.includeKeywords.firstOrNull { fullText.contains(it) }
+                } else null
+                if (blocked != null) {
+                    addLog("WARN", "安全文案门控阻断: 命中危险词 '$blocked'，跳过")
+                } else if (matched != null) {
+                    markProgress()
+                    addLog("OK", "安全文案门控满足: 命中 '$matched'，执行内部步骤（单次）")
+                    executeSteps(step.inner.steps)
+                } else {
+                    addLog("INFO", "安全文案门控未命中，跳过")
+                }
+            }
             is RepeatUntilTextStep -> {
                 ensureOcrInitialized()
                 var matched = false
@@ -1439,6 +1460,7 @@ class ScriptEngine(
         is FindTextClickStep -> "找文字: ${step.action.query}${if (step.action.autoClick) " (点击)" else ""}"
         is WaitForTextStep -> "等待文字: ${step.query} (≤${step.timeoutMs}ms${if (step.required) ",必须" else ""})"
         is IfTextExistsStep -> "若存在文字: ${step.query}"
+        is IfTextMatchGateStep -> "安全文案门控(${step.includeKeywords.size}白/${step.excludeKeywords.size}黑)"
         is RepeatUntilTextStep -> "重复直至文字: ${step.query} (≤${step.maxAttempts}次)"
         is OcrSnapshotStep -> "单帧OCR快照${if (step.roi != null) " (ROI)" else ""}"
         is FrameSnapshotStep -> "统一单帧快照${if (step.roi != null) " (ROI)" else ""}"

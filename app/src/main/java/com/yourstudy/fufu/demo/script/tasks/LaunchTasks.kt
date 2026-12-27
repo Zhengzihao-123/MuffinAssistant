@@ -6,6 +6,8 @@ import com.yourstudy.fufu.demo.script.LaunchPage
 import com.yourstudy.fufu.demo.script.ScriptBuilder
 
 import com.yourstudy.fufu.demo.script.tasks.TaskNav.convergeToTown
+import com.yourstudy.fufu.demo.script.tasks.TaskNav.dismissTeamBubbleIfPresent
+import com.yourstudy.fufu.demo.script.tasks.TaskNav.runUniversalTownRecoveryPass
 import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
 
 /**
@@ -64,50 +66,8 @@ object LaunchTasks {
                 sleep(600)
             }
             ifPage(LaunchPage.UNKNOWN) {
-                dismissTownPopups(actionSleepMs = 800, logActivity = true)
-                // 底栏页签页（营地/宠物/技能树/装备）识别为 UNKNOWN：验到页锚才点冒险页签收敛主城。
-                // 此前从营地页启动会空转 120s 后整轮中止（2026-12-11 窄回归实证，失败帧为营地页）。
-                // camp 锚交叉评分正样本 ≥0.988、负样本 ≤0.35；其余锚为注册表同款阈值 0.85。
-                ifExists("muffin/icon_camp_treasure.png", threshold = 0.85) {
-                    tap(360, 1210)
-                    log("营地页 → 点冒险页签回主城")
-                    sleep(1500)
-                }
-                ifExists("muffin/page_pet.png", threshold = 0.85) {
-                    tap(360, 1205)
-                    log("宠物页 → 点冒险页签回主城")
-                    sleep(1500)
-                }
-                ifExists("muffin/page_skill_tree.png", threshold = 0.85) {
-                    tap(360, 1205)
-                    log("技能树页 → 点冒险页签回主城")
-                    sleep(1500)
-                }
-                ifExists("muffin/btn_ronglian.png", threshold = 0.8) {
-                    tap(360, 1205)
-                    log("装备页 → 点冒险页签回主城")
-                    sleep(1500)
-                }
-                ifExists("muffin/panel_book_open.png", threshold = 0.88, roi = RelativeRect.fromBase720(600, 50, 120, 140)) {
-                    tap(85, 1202)
-                    log("手册/旅团任务书页 → 点返回收敛")
-                    sleep(1200)
-                }
-                ifExists("muffin/panel_guild_hall.png", threshold = 0.85) {
-                    tap(89, 1200)
-                    log("旅团大厅 → 点返回回主城")
-                    sleep(1200)
-                }
-                ifExists("muffin/panel_month_signin.png", threshold = 0.85) {
-                    tap(690, 600)
-                    log("月签到弹窗 → 点右侧空白关闭")
-                    sleep(1000)
-                }
-                ifExists("muffin/panel_activity_hub.png", threshold = 0.85, roi = RelativeRect.fromBase720(560, 1150, 160, 130)) {
-                    tap(84, 1206)
-                    log("旅行活动（活动/礼包/月月卡/星辰同行/充值） → 点返回退出")
-                    sleep(1200)
-                }
+                // 启动校准与模块回城共用同一万能恢复流程（弃未开箱、直接退队、万能蓝色「← 返回」兜底）
+                runUniversalTownRecoveryPass("启动校准", logActivity = true)
             }
         }
         log("已进入游戏主界面")
@@ -115,6 +75,8 @@ object LaunchTasks {
             dismissTownPopups(actionSleepMs = 1000, logActivity = true)
             sleep(800)
         }
+        // 在队伍中时右侧「托管」会被隐藏，且战斗特效偶发压低气泡模板分：退队前额外跑 1 次含 OCR 兜底的组队气泡清理
+        dismissTeamBubbleIfPresent("启动校准", useOcrFallback = true)
         ensureHostingExited()
     }
 

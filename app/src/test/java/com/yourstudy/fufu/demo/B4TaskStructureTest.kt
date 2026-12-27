@@ -17,11 +17,13 @@ import com.yourstudy.fufu.demo.script.IfLastInputOkStep
 import com.yourstudy.fufu.demo.script.IfNumberAtMostStep
 import com.yourstudy.fufu.demo.script.IfPageStep
 import com.yourstudy.fufu.demo.script.IfTextExistsStep
+import com.yourstudy.fufu.demo.script.IfTextMatchGateStep
 import com.yourstudy.fufu.demo.script.IfTargetStep
 import com.yourstudy.fufu.demo.script.InputTextStep
 import com.yourstudy.fufu.demo.script.LaunchPage
 import com.yourstudy.fufu.demo.script.LogStep
 import com.yourstudy.fufu.demo.script.LoopStep
+import com.yourstudy.fufu.demo.script.PageDetector
 import com.yourstudy.fufu.demo.script.RetryStep
 import com.yourstudy.fufu.demo.script.SampleScripts
 import com.yourstudy.fufu.demo.script.SaveTemplateCropStep
@@ -65,6 +67,9 @@ import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runActiveSkillCast
 import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runSkillResetUpgrade
 import com.yourstudy.fufu.demo.script.tasks.ShoutTasks
 import com.yourstudy.fufu.demo.script.tasks.ShoutTasks.runWorldShout
+import com.yourstudy.fufu.demo.script.tasks.TaskNav
+import com.yourstudy.fufu.demo.script.tasks.TaskNav.convergeToTown
+import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
 import com.yourstudy.fufu.demo.ui.MainViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,6 +92,7 @@ class B4TaskStructureTest {
                 is BudgetedStep -> addAll(flattenSteps(step.inner.steps))
                 is IfLastInputOkStep -> addAll(flattenSteps(step.inner.steps))
                 is IfTextExistsStep -> addAll(flattenSteps(step.inner.steps))
+                is IfTextMatchGateStep -> addAll(flattenSteps(step.inner.steps))
                 is RepeatUntilTextStep -> addAll(flattenSteps(step.action.steps))
                 is OcrSnapshotStep -> addAll(flattenSteps(step.inner.steps))
                 is FrameSnapshotStep -> addAll(flattenSteps(step.inner.steps))
@@ -625,7 +631,11 @@ class B4TaskStructureTest {
 
         val noMilestoneSteps = flatten(script { runMonthSignin(MuffinConfig(doMonthSignin = true, claimMonthSigninMilestone = false)) })
         val noMilestone = referencedTemplates(noMilestoneSteps)
-        assertEquals("关闭里程碑领取不应检测红点", 0, noMilestoneSteps.count { it is IfColorExistsStep })
+        assertEquals(
+            "关闭里程碑领取不应检测红点",
+            0,
+            noMilestoneSteps.count { it is IfColorExistsStep && it.color == 0xFFF56042.toInt() }
+        )
         assertTrue("关闭里程碑领取仍应可签到", "muffin/btn_signin.png" in noMilestone)
 
         val disabled = referencedTemplates(
@@ -941,5 +951,92 @@ class B4TaskStructureTest {
             }
         )
         assertTrue("旅团六项全关时组入口应为空步骤", allOffGuildGroup.isEmpty())
+    }
+
+    @Test
+    fun universalTownRecovery_isSymmetricAndProtectsDangerousConfirms() {
+        // 亮度门控 + 组队气泡互斥 + 副本战斗旗标互斥 + 单人主城正锚（btn_tuoguan / icon_trial_a）
+        assertTrue(PageDetector.isTownLuminanceValid(218.6))
+        assertFalse(PageDetector.isTownLuminanceValid(41.2))
+        assertFalse(PageDetector.isTownLuminanceValid(2.5))
+        assertTrue(PageDetector.isCleanTown(218.6, hasTeamBubble = false, hasBattleTeam = false, hasSoloTownAnchor = true))
+        assertFalse(PageDetector.isCleanTown(218.6, hasTeamBubble = true, hasBattleTeam = false, hasSoloTownAnchor = true))
+        assertFalse(PageDetector.isCleanTown(218.6, hasTeamBubble = false, hasBattleTeam = true, hasSoloTownAnchor = true))
+        assertFalse(PageDetector.isCleanTown(218.6, hasTeamBubble = false, hasBattleTeam = false, hasSoloTownAnchor = false))
+        assertFalse(PageDetector.isCleanTown(41.2, hasTeamBubble = false, hasBattleTeam = false, hasSoloTownAnchor = true))
+
+        // 安全退出确认白名单/黑名单（含大暴走实测弹窗文案「是否离开当前队伍？」）
+        assertTrue(TaskNav.isSafeExitConfirmText("宝箱尚未开启 是否直接退出？"))
+        assertTrue(TaskNav.isSafeExitConfirmText("是否离开当前队伍？"))
+        assertTrue(TaskNav.isSafeExitConfirmText("确定离开队伍吗"))
+        assertTrue(TaskNav.isSafeExitConfirmText("是否退出战斗并返回"))
+        assertFalse(TaskNav.isSafeExitConfirmText("购买礼盒"))
+        assertFalse(TaskNav.isSafeExitConfirmText("消耗20星钻直接退出？"))
+        assertFalse(TaskNav.isSafeExitConfirmText("是否重置技能？"))
+        assertFalse(TaskNav.isSafeExitConfirmText("是否解散旅团？"))
+        assertFalse(TaskNav.isSafeExitConfirmText("是否退出？"))
+
+        // 启动校准与模块回城对称复用万能恢复链
+        val launchSteps = flatten(script { runLaunchAndHosting(MuffinConfig()) })
+        val convergeSteps = flatten(script { convergeToTown("测试回城", rounds = 4) })
+        for ((label, steps) in listOf("启动校准" to launchSteps, "convergeToTown" to convergeSteps)) {
+            val tpls = referencedTemplates(steps)
+            assertTrue("$label 应含万能返回模板", "muffin/btn_back_universal.png" in tpls)
+            assertTrue("$label 应含延迟未开箱弹窗检测", "muffin/panel_chest_popup.png" in tpls)
+            assertTrue("$label 应含直接离队检测", "muffin/btn_likai_duiwu.png" in tpls)
+            assertTrue("$label 应含通用「正在组」气泡离队兜底", "muffin/icon_team_bubble_universal.png" in tpls)
+            assertTrue("$label 应含副本战斗「队伍」旗标离队兜底", "muffin/btn_battle_team.png" in tpls)
+            assertTrue(
+                "$label 应含背景无关的 OCR「队伍」兜底（兼容梦魇暗背景）",
+                steps.any { it is IfTextExistsStep && it.query == "队伍" }
+            )
+            assertTrue("$label 应含组队气泡离队兜底", "muffin/icon_team_bubble.png" in tpls)
+            assertTrue("$label 应含共享书本界面收敛", "muffin/panel_book_open.png" in tpls)
+            assertTrue("$label 应含旅行活动底栏收敛", "muffin/panel_activity_hub.png" in tpls)
+            assertTrue(
+                "$label 万能返回模板阈值应为 0.90 且不加亮蓝门控（防暗遮罩误拦截）",
+                steps.any { it is IfExistsStep && it.templateName == "muffin/btn_back_universal.png" && it.threshold == 0.90 }
+            )
+            assertFalse(
+                "$label 万能返回不得再被 BACK_PILL_BLUE 门控误拦截暗遮罩",
+                steps.any { it is IfColorExistsStep && it.color == TaskNav.BACK_PILL_BLUE }
+            )
+            assertTrue(
+                "$label 非主城终极兜底应点击左下角返回/空白 (88, 1205)",
+                steps.any { it is IfNotExistsStep && it.templateName == "muffin/tab_adventure.png" } &&
+                    steps.any { it is TapStep && it.x == 88f && it.y == 1205f }
+            )
+            val gateSteps = steps.filterIsInstance<IfTextMatchGateStep>()
+            assertTrue(
+                "$label 退出确认确定按钮前必须经白名单+黑名单安全文案门控",
+                gateSteps.any {
+                    "宝箱尚未开启" in it.includeKeywords &&
+                        "离开当前队伍" in it.includeKeywords &&
+                        "离开队伍" in it.includeKeywords &&
+                        "购买" in it.excludeKeywords &&
+                        "星钻" in it.excludeKeywords
+                }
+            )
+        }
+        assertTrue(
+            "启动校准退出托管前应包含 OCR 组队气泡兜底（防特效半透明漏检）",
+            launchSteps.any { it is IfTextExistsStep && it.query == "正在组队" }
+        )
+
+        // 模块入口必须同时校验 tab_adventure.png、暖白高亮色相、且无通用组队气泡
+        val entrySteps = flatten(script { withTownEntry("测试模块") { log("entered") } })
+        assertTrue(
+            "withTownEntry 必须叠加暖白高亮色相门控 TOWN_TAB_CREAM",
+            entrySteps.any { it is IfColorExistsStep && it.color == TaskNav.TOWN_TAB_CREAM && it.tolerance == 28 }
+        )
+        assertTrue(
+            "withTownEntry 必须拦截右侧「正在组」气泡",
+            entrySteps.any { it is IfNotExistsStep && it.templateName == "muffin/icon_team_bubble_universal.png" }
+        )
+        assertTrue(
+            "withTownEntry 必须拦截副本战斗「队伍」旗标并校验单人主城正锚 btn_tuoguan",
+            entrySteps.any { it is IfNotExistsStep && it.templateName == "muffin/btn_battle_team.png" } &&
+                entrySteps.any { it is IfExistsStep && it.templateName == "muffin/btn_tuoguan.png" }
+        )
     }
 }

@@ -699,7 +699,10 @@ class RecognitionLightweightDeviceTest {
                     "btn_ball_push_1of1.png",
                     "panel_book_open.png",
                     "btn_ball_buy_confirm.png",
-                    "panel_activity_hub.png"
+                    "panel_activity_hub.png",
+                    "btn_back_universal.png",
+                    "icon_team_bubble_universal.png",
+                    "btn_battle_team.png"
                 )) {
                     val bmp = appContext.assets.open("templates/muffin/$assetName").use {
                         BitmapFactory.decodeStream(it)

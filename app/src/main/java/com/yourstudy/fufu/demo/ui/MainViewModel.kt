@@ -216,11 +216,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             input = InputSimulatorImpl,
             ocr = OCREngineImpl(ocrEngine)
         )
-        // 订阅日志（取消旧引擎订阅，按 enableDetailedLog 过滤并决定是否保留 DEBUG）
+        // 订阅日志（主界面按 enableDetailedLog 过滤；透明 HUD 仅展示面向玩家的简洁状态）
         logCollectJob?.cancel()
         logCollectJob = viewModelScope.launch {
             engine.logs.collect { newLogs ->
                 _rawLogs.value = filterLogs(newLogs, config.value.enableDetailedLog)
+                val hudLines = com.yourstudy.fufu.demo.data.overlay.HudFormatter.buildHudLines(newLogs, maxLines = 4)
+                if (hudLines.isNotEmpty()) {
+                    val stage = com.yourstudy.fufu.demo.data.overlay.HudFormatter.resolveCurrentStage(newLogs)
+                    val lastLvl = hudLines.last().level
+                    val dotColor = when {
+                        stage == "已完成" -> 0xFF4ADE80.toInt()
+                        stage == "执行异常" || lastLvl == "ERR" -> 0xFFF87171.toInt()
+                        stage == "已停止" || lastLvl == "WRN" -> 0xFFFBBF24.toInt()
+                        else -> 0xFF4ADE80.toInt()
+                    }
+                    FloatingWindowService.updateHud(stage, dotColor, hudLines)
+                }
             }
         }
         return engine
@@ -297,7 +309,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pauseScript() = currentEngine?.pause()
     fun resumeScript() = currentEngine?.resume()
-    fun stopScript() = currentEngine?.stop()
+    fun stopScript() {
+        val engine = currentEngine
+        val st = engine?.state?.value
+        if (st == ScriptEngine.State.RUNNING || st == ScriptEngine.State.PAUSED) {
+            engine.stop()
+        } else if (runJob?.isActive == true) {
+            runJob?.cancel()
+        }
+    }
     fun clearLogs() {
         _rawLogs.value = emptyList()
         currentEngine?.clearLogs()
