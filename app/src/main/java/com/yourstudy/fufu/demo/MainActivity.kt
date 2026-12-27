@@ -1123,8 +1123,13 @@ private fun UpdateAndHotfixCard(
         }
         updateState.availableRelease?.let { release ->
             if (release.body.isNotBlank()) {
+                val plainNotes = release.body
+                    .lineSequence()
+                    .map { line -> line.trimStart('#', ' ').replace("**", "").replace("`", "") }
+                    .joinToString("\n")
+                    .trim()
                 Text(
-                    release.body.take(260) + if (release.body.length > 260) "..." else "",
+                    plainNotes.take(260) + if (plainNotes.length > 260) "..." else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
