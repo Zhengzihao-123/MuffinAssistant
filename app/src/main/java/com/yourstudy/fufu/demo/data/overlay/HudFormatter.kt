@@ -24,6 +24,7 @@ object HudFormatter {
         "脚本完成" in message || "日常 v3 完成" in message -> "已完成"
         "脚本异常" in message -> "执行异常"
         "脚本已停止" in message -> "已停止"
+        "自动打工" in message || "组队邀请" in message -> "自动打工"
         "收尾恢复" in message || "接受邀请" in message -> "收尾恢复"
         "喊话" in message -> "世界喊话"
         "调查队" in message -> "旅团调查队"

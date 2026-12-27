@@ -16,6 +16,7 @@ import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runResourceDaily
 import com.yourstudy.fufu.demo.script.tasks.GuildTasks.runGuildDailyGroup
 import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runAntiDisturb
 import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runLaunchAndHosting
+import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runLaunchToTown
 import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runRestoreWorkMode
 import com.yourstudy.fufu.demo.script.tasks.PaperPlaneTasks.runPaperPlane
 import com.yourstudy.fufu.demo.script.tasks.PetTasks.runPetEnhance
@@ -25,9 +26,12 @@ import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runActiveSkillCast
 import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runSkillResetUpgrade
 import com.yourstudy.fufu.demo.script.tasks.StarPathTasks.runStarPathUpgrade
 import com.yourstudy.fufu.demo.script.tasks.TreasureTasks.runTreasureLake
+import com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.isPureWorkMode
+import com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.runPureWorkPrepareAndLoop
+import com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks.runWorkLoop
 
 /**
- * 《出发吧麦芬》日常脚本组合根（B4 模块化拆分 + 边界锚定 + 无耦合顺序 + 收尾恢复）。
+ * 《出发吧麦芬》日常脚本组合根（模块化拆分 + 边界锚定 + 无耦合顺序 + 收尾恢复）。
  * 各段职责位于 script/tasks/，均遵守「主城进 → 主城出」边界契约。
  */
 object SampleScripts {
@@ -42,8 +46,16 @@ object SampleScripts {
                 " / 旅团[浇水${cfg.doGuildWatering}/服${cfg.doGuildServiceBuy}/任${cfg.doGuildQuests}/球${cfg.doGuildHamsterBall}(≤${cfg.hamsterBallMaxDiamonds}钻)/愿${cfg.doGuildWishWall}/调${cfg.doGuildInvestigation}]" +
                 " / 资源${cfg.doResource} / 烤箱${cfg.doCatOven} / 百货${cfg.doHamsterShop}" +
                 " / 强洗熔${cfg.doEquip}/${cfg.doEquipRefine}/${cfg.doEquipMelt} / 放技${cfg.doActiveSkillCast} / 星途${cfg.doStarPathUpgrade}" +
-                " / 喊话${cfg.doShout}(${cfg.shoutRepeatCount}×${cfg.shoutIntervalSec}s)"
+                " / 喊话${cfg.doShout}(${cfg.shoutRepeatCount}×${cfg.shoutIntervalSec}s)" +
+                " / 打工[同意${cfg.autoAcceptInvite}/回城喊${cfg.doEndBattleShout}/续挂${cfg.continueWorkAfterDaily}/进本喊${cfg.doEnterDungeonShout}]"
         )
+
+        // 纯打工模式（未开启任何日常项）：跳过退托管与拒绝邀请，直接开邀请/托管并进入持续监听循环
+        if (isPureWorkMode(cfg)) {
+            runLaunchToTown(cfg)
+            runPureWorkPrepareAndLoop(cfg)
+            return@script
+        }
 
         // 1. 启动链与防打扰
         runLaunchAndHosting(cfg)   // 启动链 + 清进城弹窗 + 连续点托管至「开始托管」后再点托管退出
@@ -82,6 +94,10 @@ object SampleScripts {
         // 7. 世界喊话 + 最后固定恢复打工态（重开接受邀请 + 按开关确认开启托管中）
         runWorldShout(cfg)         // 世界频道喊话（含重复与间隔）
         runRestoreWorkMode(cfg)    // 每次结束最后固定重开接受邀请 + 按开关确认开启托管中
+
+        if (cfg.continueWorkAfterDaily) {
+            runWorkLoop(cfg)
+        }
 
         log("=== 麦芬日常 v3 完成 ===")
     }

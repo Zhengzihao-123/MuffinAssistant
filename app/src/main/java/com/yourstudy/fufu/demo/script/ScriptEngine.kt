@@ -1139,6 +1139,85 @@ class ScriptEngine(
                     }
                 }
             }
+            is WorkLoopStep -> {
+                var inBattle = false
+                var needsTownShout = false
+                var battleRound = 0
+                val battleTeamTpl = loadTemplate("muffin/btn_battle_team.png")
+                // 实测旧 btn_battle_team.png 含亮色背景角，在深眠域/中眠域/秘境深色背景仅 0.16–0.25；
+                // 新增紧裁旗帜内芯模板（深色背景 0.980–1.000），与旧模板 OR 兼容全亮度背景
+                val battleFlagTpl = loadTemplate("muffin/icon_battle_team_flag.png")
+                val likeAllTpl = loadTemplate("muffin/btn_like_all.png")
+                val battleTeamRoi = RelativeRect.fromBase720(625, 250, 95, 140)
+                val likeAllRoi = RelativeRect.fromBase720(470, 750, 175, 85)
+                addLog("INFO", "【自动打工】进入持续监听循环（点击悬浮窗「停止」或「退出」可结束）")
+                while (true) {
+                    checkStopped()
+                    waitIfPaused()
+                    markProgress()
+                    // 1) 轻量清弹窗 / 一键全赞 / 锁屏 / 离线结算卡 / 空房离队
+                    executeSteps(step.onCleanup.steps)
+                    // 2) 检测「组队邀请」弹窗并自动同意
+                    executeSteps(step.onInvite.steps)
+                    // 3) 单帧检测主城 / 结算（一键全赞） / 副本战斗中
+                    val (nowInTown, nowInBattle, nowInSettlement) = withImageFrame { bitmap, grayFrame ->
+                        val town = pageDetector.detect(bitmap, grayFrame) == LaunchPage.TOWN
+                        val settlement = if (town || likeAllTpl == null) {
+                            false
+                        } else {
+                            val spec = RecognitionSpec("muffin/btn_like_all.png", 0.85, likeAllRoi)
+                            matchImageWithMetrics(bitmap, grayFrame, likeAllTpl, spec).isNotEmpty()
+                        }
+                        val battle = if (town || settlement) {
+                            false
+                        } else {
+                            val flagHit = battleFlagTpl != null && matchImageWithMetrics(
+                                bitmap,
+                                grayFrame,
+                                battleFlagTpl,
+                                RecognitionSpec("muffin/icon_battle_team_flag.png", 0.80, battleTeamRoi)
+                            ).isNotEmpty()
+                            val legacyHit = !flagHit && battleTeamTpl != null && matchImageWithMetrics(
+                                bitmap,
+                                grayFrame,
+                                battleTeamTpl,
+                                RecognitionSpec("muffin/btn_battle_team.png", 0.78, battleTeamRoi)
+                            ).isNotEmpty()
+                            flagHit || legacyHit
+                        }
+                        Triple(town, battle, settlement)
+                    }
+                    if (nowInBattle && !inBattle) {
+                        inBattle = true
+                        needsTownShout = true
+                        battleRound++
+                        addLog("INFO", "【自动打工】检测到进入战斗（第 $battleRound 场）")
+                        if (step.enterShoutLines.isNotEmpty()) {
+                            val line = step.enterShoutLines[(battleRound - 1) % step.enterShoutLines.size]
+                            executeSteps(step.onEnterBattleShout(line).steps)
+                        }
+                        addLog("INFO", "【自动打工】战斗中，等待结算")
+                    } else if (nowInSettlement) {
+                        // 结算页先复位 inBattle，确保「5秒后自动准备」连打下一场时仍会重新进本喊话；保留 needsTownShout 至回城
+                        inBattle = false
+                    } else if (nowInTown) {
+                        inBattle = false
+                        if (needsTownShout) {
+                            needsTownShout = false
+                            addLog("INFO", "【自动打工】战斗结束已回到主城")
+                            executeSteps(step.onBattleToTown.steps)
+                        }
+                    }
+                    var slept = 0L
+                    while (slept < step.pollIntervalMs) {
+                        checkStopped()
+                        waitIfPaused()
+                        val chunk = minOf(250L, step.pollIntervalMs - slept)
+                        delay(chunk)
+                        slept += chunk
+                    }
+                }
+            }
         }
     }
 
@@ -1473,6 +1552,7 @@ class ScriptEngine(
         is IfColorExistsStep -> "若存在颜色 0x${step.color.toString(16)}"
         is SaveTemplateCropStep -> "保存记忆模板: ${step.key}"
         is ClickSavedTemplateStep -> "匹配记忆模板: ${step.key}"
+        is WorkLoopStep -> "持续打工监听 (${step.pollIntervalMs}ms/轮)"
     }
 
     private fun safeLearnedKey(key: String): String =

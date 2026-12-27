@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -425,68 +427,224 @@ private fun WorkGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) {
     var intervalInput by remember(cfg.shoutIntervalSec) {
         mutableStateOf(cfg.shoutIntervalSec.toString())
     }
-    val summary = "托管${if (cfg.autoHosting) "开" else "关"} · 邀固定复开 · 喊话" +
-        if (cfg.doShout) "${cfg.shoutRepeatCount}次/${cfg.shoutIntervalSec}s" else "关"
+    val baseSummary = "托管${if (cfg.autoHosting) "开" else "关"} · 邀固定复开 · 自动同意${if (cfg.autoAcceptInvite) "开" else "关"}"
+    val worldPreview = listOf(cfg.shoutPrefix.trim(), "${cfg.shoutJob}${cfg.shoutRole}", cfg.shoutText.trim())
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
+    val enterModeLabel = MuffinConfig.ENTER_SHOUT_MODES.getOrElse(cfg.enterShoutMode) { "第1条" }
 
-    GroupedConfigCard(title = "打工组", summary = summary) {
-        ConfigSwitchRow(
-            label = "系统托管（日常完成后开启）",
-            subtitle = "启动时先退出托管防拉队打乱日常，收尾再按此开关开启",
-            checked = cfg.autoHosting,
-            onCheckedChange = { onUpdate(cfg.copy(autoHosting = it)) }
-        )
-        ConfigSwitchRow(
-            label = "收尾重开接受邀请（固定开启）",
-            subtitle = "开局防打扰会关接受邀请，每次任务最后固定重新开启",
-            checked = true,
-            onCheckedChange = { onUpdate(cfg.copy(restoreAcceptInvite = true)) }
-        )
-        ConfigSwitchRow(
-            label = "收尾世界喊话",
-            checked = cfg.doShout,
-            onCheckedChange = { onUpdate(cfg.copy(doShout = it)) }
-        )
-        ConfigStepperRow(
-            label = "喊话重复次数",
-            value = cfg.shoutRepeatCount,
-            min = MuffinConfig.MIN_SHOUT_REPEAT,
-            max = MuffinConfig.MAX_SHOUT_REPEAT,
-            onValueChange = { onUpdate(cfg.copy(shoutRepeatCount = it)) }
-        )
-        OutlinedTextField(
-            value = intervalInput,
-            onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }.take(5)
-                intervalInput = digits
-                digits.toIntOrNull()?.let { parsed ->
-                    onUpdate(
-                        cfg.copy(
-                            shoutIntervalSec = parsed.coerceIn(
-                                MuffinConfig.MIN_SHOUT_INTERVAL_SEC,
-                                MuffinConfig.MAX_SHOUT_INTERVAL_SEC
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupedConfigCard(title = "挂机与邀请", summary = baseSummary) {
+            ConfigSwitchRow(
+                label = "系统托管（日常完成后开启）",
+                subtitle = "启动时先退出托管防拉队打乱日常，收尾再按此开关开启",
+                checked = cfg.autoHosting,
+                onCheckedChange = { onUpdate(cfg.copy(autoHosting = it)) }
+            )
+            ConfigSwitchRow(
+                label = "收尾重开接受邀请（固定开启）",
+                subtitle = "开局防打扰会关接受邀请，每次任务最后固定重新开启",
+                checked = true,
+                onCheckedChange = { onUpdate(cfg.copy(restoreAcceptInvite = true)) }
+            )
+            ConfigSwitchRow(
+                label = "自动同意组队邀请",
+                subtitle = "检测到「组队邀请」弹窗自动点击「同意」",
+                checked = cfg.autoAcceptInvite,
+                onCheckedChange = { onUpdate(cfg.copy(autoAcceptInvite = it)) }
+            )
+            ConfigSwitchRow(
+                label = "战斗结束回主页喊话打工",
+                subtitle = "回到主城后自动发送下方「世界喊话」招人",
+                checked = cfg.doEndBattleShout,
+                onCheckedChange = { onUpdate(cfg.copy(doEndBattleShout = it)) }
+            )
+            ConfigSwitchRow(
+                label = "日常完成后继续打工",
+                subtitle = "日常跑完后自动进入持续打工监听循环",
+                checked = cfg.continueWorkAfterDaily,
+                onCheckedChange = { onUpdate(cfg.copy(continueWorkAfterDaily = it)) }
+            )
+        }
+
+        GroupedConfigCard(
+            title = "世界喊话",
+            summary = if (cfg.doShout) "开 · ${cfg.shoutRepeatCount}次 / ${cfg.shoutIntervalSec}s · ${cfg.shoutJob}${cfg.shoutRole}" else "关"
+        ) {
+            ConfigSwitchRow(
+                label = "收尾世界喊话",
+                checked = cfg.doShout,
+                onCheckedChange = { onUpdate(cfg.copy(doShout = it)) }
+            )
+            ConfigStepperRow(
+                label = "喊话重复次数",
+                value = cfg.shoutRepeatCount,
+                min = MuffinConfig.MIN_SHOUT_REPEAT,
+                max = MuffinConfig.MAX_SHOUT_REPEAT,
+                onValueChange = { onUpdate(cfg.copy(shoutRepeatCount = it)) }
+            )
+            OutlinedTextField(
+                value = intervalInput,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(5)
+                    intervalInput = digits
+                    digits.toIntOrNull()?.let { parsed ->
+                        onUpdate(
+                            cfg.copy(
+                                shoutIntervalSec = parsed.coerceIn(
+                                    MuffinConfig.MIN_SHOUT_INTERVAL_SEC,
+                                    MuffinConfig.MAX_SHOUT_INTERVAL_SEC
+                                )
                             )
                         )
-                    )
-                }
-            },
-            label = { Text("喊话间隔（秒，重复 > 1 时生效，建议 ≥ 1800）") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    }
+                },
+                label = { Text("喊话间隔（秒，重复 > 1 时生效，建议 ≥ 1800）") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = cfg.shoutPrefix,
+                onValueChange = { onUpdate(cfg.copy(shoutPrefix = it.take(MuffinConfig.MAX_WORK_SHOUT_LEN))) },
+                label = { Text("世界喊话内容（0~25字 + 职业 + 职能）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactDropdownButton(
+                    label = "职业",
+                    selected = cfg.shoutJob,
+                    options = MuffinConfig.SHOUT_JOBS,
+                    modifier = Modifier.weight(1f),
+                    onSelect = { onUpdate(cfg.copy(shoutJob = it)) }
+                )
+                CompactDropdownButton(
+                    label = "职能",
+                    selected = cfg.shoutRole,
+                    options = MuffinConfig.SHOUT_ROLES,
+                    modifier = Modifier.weight(1f),
+                    onSelect = { onUpdate(cfg.copy(shoutRole = it)) }
+                )
+            }
+            Text(
+                text = "组合预览：$worldPreview",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = cfg.shoutText,
+                onValueChange = { onUpdate(cfg.copy(shoutText = it)) },
+                label = { Text("喊话补充正文 / 尾巴（可选）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        GroupedConfigCard(
+            title = "进本喊话（25字内）",
+            summary = if (cfg.doEnterDungeonShout) "开 · $enterModeLabel" else "关"
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("进本喊话", style = MaterialTheme.typography.bodySmall)
+                CompactDropdownButton(
+                    label = null,
+                    selected = enterModeLabel,
+                    options = MuffinConfig.ENTER_SHOUT_MODES,
+                    modifier = Modifier.weight(1f),
+                    onSelect = { chosen ->
+                        val idx = MuffinConfig.ENTER_SHOUT_MODES.indexOf(chosen).coerceAtLeast(0)
+                        onUpdate(cfg.copy(enterShoutMode = idx))
+                    }
+                )
+                Switch(
+                    checked = cfg.doEnterDungeonShout,
+                    onCheckedChange = { onUpdate(cfg.copy(doEnterDungeonShout = it)) }
+                )
+            }
+            Text(
+                "进本喊话内容（25字内）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            LabeledSingleLineInput("第1条", cfg.enterShoutLine1) {
+                onUpdate(cfg.copy(enterShoutLine1 = it.take(MuffinConfig.MAX_WORK_SHOUT_LEN)))
+            }
+            LabeledSingleLineInput("第2条", cfg.enterShoutLine2) {
+                onUpdate(cfg.copy(enterShoutLine2 = it.take(MuffinConfig.MAX_WORK_SHOUT_LEN)))
+            }
+            LabeledSingleLineInput("第3条", cfg.enterShoutLine3) {
+                onUpdate(cfg.copy(enterShoutLine3 = it.take(MuffinConfig.MAX_WORK_SHOUT_LEN)))
+            }
+            LabeledSingleLineInput("第4条", cfg.enterShoutLine4) {
+                onUpdate(cfg.copy(enterShoutLine4 = it.take(MuffinConfig.MAX_WORK_SHOUT_LEN)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactDropdownButton(
+    label: String?,
+    selected: String,
+    options: List<String>,
+    modifier: Modifier = Modifier,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        OutlinedButton(
+            onClick = { expanded = true },
             modifier = Modifier.fillMaxWidth()
-        )
+        ) {
+            Text(
+                text = if (label != null) "$label：$selected ▾" else "$selected ▾",
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledSingleLineInput(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
-            value = cfg.shoutPrefix,
-            onValueChange = { onUpdate(cfg.copy(shoutPrefix = it)) },
-            label = { Text("喊话前缀（可选，拼接在正文前）") },
+            value = value,
+            onValueChange = onValueChange,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = cfg.shoutText,
-            onValueChange = { onUpdate(cfg.copy(shoutText = it)) },
-            label = { Text("喊话文案") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.weight(1f)
         )
     }
 }

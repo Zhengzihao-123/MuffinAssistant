@@ -438,6 +438,27 @@ class ScriptBuilder {
         )
     }
 
+    /** 持续打工监听循环（B7/打工核心）：持续响应清理、组队邀请、进本/结本状态转换直至手动停止 */
+    fun workLoop(
+        pollIntervalMs: Long = 1500L,
+        enterShoutLines: List<String> = emptyList(),
+        onCleanup: ScriptBuilder.() -> Unit = {},
+        onInvite: ScriptBuilder.() -> Unit = {},
+        onEnterBattleShout: (String) -> Script = { Script(emptyList()) },
+        onBattleToTown: ScriptBuilder.() -> Unit = {}
+    ) {
+        steps.add(
+            WorkLoopStep(
+                pollIntervalMs = pollIntervalMs.coerceAtLeast(300L),
+                enterShoutLines = enterShoutLines,
+                onCleanup = ScriptBuilder().apply(onCleanup).build(),
+                onInvite = ScriptBuilder().apply(onInvite).build(),
+                onEnterBattleShout = onEnterBattleShout,
+                onBattleToTown = ScriptBuilder().apply(onBattleToTown).build()
+            )
+        )
+    }
+
     /** 兜底错误处理：脚本异常逃逸到顶层时调用 */
     fun onError(handler: (Exception) -> Unit) {
         errorHandler = handler
@@ -600,6 +621,14 @@ data class ClickSavedTemplateStep(
     val offsetY: Int = 0,
     val onHit: Script = Script(emptyList()),
     val onMiss: Script = Script(emptyList())
+) : Step()
+data class WorkLoopStep(
+    val pollIntervalMs: Long = 1500L,
+    val enterShoutLines: List<String> = emptyList(),
+    val onCleanup: Script = Script(emptyList()),
+    val onInvite: Script = Script(emptyList()),
+    val onEnterBattleShout: (String) -> Script = { Script(emptyList()) },
+    val onBattleToTown: Script = Script(emptyList())
 ) : Step()
 
 // === 动作辅助类（链式 API 由 Runner 解析）===

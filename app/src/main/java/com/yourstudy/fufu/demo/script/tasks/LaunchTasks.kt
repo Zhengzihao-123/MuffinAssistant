@@ -15,6 +15,12 @@ import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
  */
 object LaunchTasks {
 
+    private const val HOSTING_BTN_X = 614
+    private const val HOSTING_BTN_Y = 862
+    const val TPL_TUOGUAN_SUMMARY = "muffin/popup_tuoguan_summary.png"
+    const val TUOGUAN_SUMMARY_CONFIRM_X = 360
+    const val TUOGUAN_SUMMARY_CONFIRM_Y = 830
+
     private val activityPopupRoi = RelativeRect(0.15f, 0.10f, 0.70f, 0.12f)
     private val profileSettingsRoi = RelativeRect.fromBase720(530, 975, 130, 125)
     private val wanfaTabRoi = RelativeRect(0.55f, 0.80f, 0.35f, 0.12f)
@@ -23,9 +29,19 @@ object LaunchTasks {
     private val hostingPopupRoi = RelativeRect(0.1f, 0.25f, 0.8f, 0.5f)
     private val hostingActionTextRoi = RelativeRect.fromBase720(220, 680, 280, 110)
     private val offlineCardHeaderRoi = RelativeRect.fromBase720(220, 260, 280, 120)
+    // 托管总结标题位于 y=606（高于托管设置 y=524 约 82px），收紧 ROI + 0.88 阈值防误判
+    private val tuoguanSummaryRoi = RelativeRect.fromBase720(280, 580, 160, 75)
 
     /** 段1：页面识别驱动进入主城 → 清理进城弹窗 → 连续点托管至出现「开始托管」后再点一次退出托管 */
     fun ScriptBuilder.runLaunchAndHosting(cfg: MuffinConfig) {
+        runLaunchToTown(cfg)
+        // 在队伍中时右侧「托管」会被隐藏，且战斗特效偶发压低气泡模板分：退队前额外跑 1 次含 OCR 兜底的组队气泡清理
+        dismissTeamBubbleIfPresent("启动校准", useOcrFallback = true)
+        ensureHostingExited()
+    }
+
+    /** 启动游戏并收敛至明亮主城、清理进城弹窗（供纯打工模式复用，不退托管、不切拒绝邀请） */
+    fun ScriptBuilder.runLaunchToTown(cfg: MuffinConfig) {
         launchApp("com.xd.cfbmf")
         sleep(1500)
         if (cfg.enableDetailedLog) {
@@ -44,7 +60,7 @@ object LaunchTasks {
                 sleep(800)
             }
             ifPage(LaunchPage.HOSTING_POPUP) {
-                tap(614, 890)
+                tap(88, 1205)
                 log("关闭遗留托管设置弹窗")
                 sleep(800)
             }
@@ -76,9 +92,6 @@ object LaunchTasks {
             dismissTownPopups(actionSleepMs = 1000, logActivity = true)
             sleep(800)
         }
-        // 在队伍中时右侧「托管」会被隐藏，且战斗特效偶发压低气泡模板分：退队前额外跑 1 次含 OCR 兜底的组队气泡清理
-        dismissTeamBubbleIfPresent("启动校准", useOcrFallback = true)
-        ensureHostingExited()
     }
 
     /**
@@ -94,12 +107,22 @@ object LaunchTasks {
             required = false
         ) {
             dismissTownPopups(actionSleepMs = 600, logActivity = false)
-            ifExists("muffin/btn_tuoguan.png", threshold = 0.70, roi = hostingBtnRoi) {
-                findImage("muffin/btn_tuoguan.png", threshold = 0.70, roi = hostingBtnRoi).click()
+            // 实测托管圆钮中心在 (614,862)；btn_tuoguan.png 仅覆盖下方文字胶囊(y=879..901)，点 (614,890) 偏底易漏判
+            ifNotExists("muffin/popup_tuoguo.png", threshold = 0.85, roi = hostingPopupRoi) {
+                ifExists("muffin/btn_tuoguan.png", threshold = 0.70, roi = hostingBtnRoi) {
+                    tap(HOSTING_BTN_X, HOSTING_BTN_Y)
+                }
+                ifNotExists("muffin/btn_tuoguan.png", threshold = 0.70, roi = hostingBtnRoi) {
+                    ifExists("muffin/tab_adventure.png", threshold = 0.85) {
+                        ifColorExists(TaskNav.TOWN_TAB_CREAM, tolerance = 28, roi = RelativeRect.fromBase720(288, 1140, 144, 130)) {
+                            tap(HOSTING_BTN_X, HOSTING_BTN_Y)
+                        }
+                    }
+                }
             }
-            // 弹窗或胜负浮层压暗背景导致 btn_tuoguan 低于阈值时，补点托管原位 (614,890) 退出托管态
+            // 弹窗或胜负浮层压暗背景时，补点托管圆钮原位 (614,862) 退出托管态
             ifTextExists("停止托管", roi = hostingActionTextRoi) {
-                tap(614, 890)
+                tap(HOSTING_BTN_X, HOSTING_BTN_Y)
             }
         }
     }
@@ -109,14 +132,14 @@ object LaunchTasks {
      * 连续点击「托管」直至出现「开始托管」字样，再点击一次「托管」关闭弹窗完成退出。
      */
     private fun ScriptBuilder.ensureHostingExited() {
-        log("【启动防打扰】连续点击托管直至出现「开始托管」，再点一次托管退出托管")
+        log("【启动防打扰】连续点击托管直至出现「开始托管」，再点返回关闭弹窗退出托管")
         repeatClickHostingUntilStartPopup(maxAttempts = 5)
         ifTextExists("开始托管", roi = hostingActionTextRoi) {
-            tap(614, 890)
-            log("检测到「开始托管」→ 再点击一次托管退出托管")
+            tap(88, 1205)
+            log("检测到「开始托管」→ 点击返回(88,1205)关闭弹窗完成退出托管")
             sleep(800)
             ifExists("muffin/popup_tuoguo.png", roi = hostingPopupRoi) {
-                tap(614, 890)
+                tap(88, 1205)
                 sleep(800)
             }
         }
@@ -181,11 +204,46 @@ object LaunchTasks {
         }
     }
 
+    /** 确保「接受邀请」为开启状态（幂等：仅在检测到关态时点击翻开） */
+    fun ScriptBuilder.ensureAcceptInviteOn() {
+        withTownEntry("开启接受邀请") {
+            log("【接受邀请】确认开启状态")
+            withGameplaySettings {
+                ifExists("muffin/toggle_jieshou_off.png", threshold = 0.85, roi = inviteToggleRoi) {
+                    findImage("muffin/toggle_jieshou_off.png", threshold = 0.85, roi = inviteToggleRoi).click()
+                    log("接受邀请 关→开")
+                    sleep(800)
+                    ifExists("muffin/toggle_jieshou_off.png", threshold = 0.85, roi = inviteToggleRoi) {
+                        swipe(159, 422, 159, 422, 200)
+                        log("接受邀请 关→开（按压兜底）")
+                        sleep(1000)
+                    }
+                    ifExists("muffin/toggle_jieshou_on.png", threshold = 0.85, roi = inviteToggleRoi) {
+                        log("【接受邀请】已确认为开启状态")
+                    }
+                }
+            }
+            convergeToTown("开启接受邀请-回城", rounds = 2)
+        }
+    }
+
+    /** 确保进入「系统托管」状态 */
+    fun ScriptBuilder.ensureHostingOn() {
+        withTownEntry("开启系统托管") {
+            log("【系统托管】确认开启系统托管")
+            repeatClickHostingUntilStartPopup(maxAttempts = 6)
+            ifTextExists("开始托管", roi = hostingActionTextRoi) {
+                findImage("muffin/btn_kaishi_tuoguan.png", threshold = 0.80, roi = hostingActionTextRoi).click()
+                log("已点击开始托管（进入托管中）")
+                sleep(1200)
+            }
+        }
+    }
+
     /**
      * 收尾恢复打工态（全套日常与世界喊话跑完后的最后一步）：
-     * 1. 与开局防打扰对称，**每次结束固定重开「接受邀请」**：进玩家信息 → 设置 → 玩法设置 →
-     *    仅当 `toggle_jieshou_off`（全轨 75×35 模板）在场时点开并复验 `toggle_jieshou_on`，幂等不误关；
-     * 2. 若开启 [MuffinConfig.autoHosting]：连续点击托管至出现「开始托管」弹窗后点「开始托管」恢复挂机（避免在已托管态误关）。
+     * 1. 与开局防打扰对称，**每次结束固定重开「接受邀请」**；
+     * 2. 若开启 [MuffinConfig.autoHosting]：连续点击托管至出现「开始托管」弹窗后点「开始托管」恢复挂机。
      */
     fun ScriptBuilder.runRestoreWorkMode(cfg: MuffinConfig) {
         withTownEntry("收尾恢复") {
@@ -210,7 +268,7 @@ object LaunchTasks {
 
             if (cfg.autoHosting) {
                 log("【收尾恢复】确认开启系统托管")
-                repeatClickHostingUntilStartPopup(maxAttempts = 4)
+                repeatClickHostingUntilStartPopup(maxAttempts = 6)
                 ifTextExists("开始托管", roi = hostingActionTextRoi) {
                     findImage("muffin/btn_kaishi_tuoguan.png", threshold = 0.80, roi = hostingActionTextRoi).click()
                     log("收尾恢复：已点击开始托管（进入托管中）")
@@ -247,6 +305,12 @@ object LaunchTasks {
             tap(360, 1100)
             log("关闭离线奖励弹窗（结算卡）")
             sleep(actionSleepMs)
+        }
+        // 已有托管助战记录时停止托管会弹出「托管总结」（橙色确定按钮 @ 360,830），不关闭会挡住托管按钮导致重启托管失败
+        ifExists(TPL_TUOGUAN_SUMMARY, threshold = 0.88, roi = tuoguanSummaryRoi) {
+            tap(TUOGUAN_SUMMARY_CONFIRM_X, TUOGUAN_SUMMARY_CONFIRM_Y)
+            log("关闭托管总结弹窗")
+            sleep(maxOf(actionSleepMs, 900L))
         }
     }
 }

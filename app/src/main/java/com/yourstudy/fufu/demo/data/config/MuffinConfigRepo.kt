@@ -13,14 +13,25 @@ import kotlinx.coroutines.flow.map
  * 麦芬日常配置（DataStore 持久化，重启保留；B4 分组整理）
  */
 data class MuffinConfig(
-    // 打工组（除固定收尾重开接受邀请外默认关）
+    // 打工组（除固定收尾重开接受邀请与自动同意邀请外默认关）
     val autoHosting: Boolean = false,           // 日常完成后开启系统托管（启动时会先确保退出托管）
     val restoreAcceptInvite: Boolean = true,    // 收尾自动重开「接受邀请」，恢复打工状态（固定开）
+    val autoAcceptInvite: Boolean = true,       // 检测到「组队邀请」弹窗自动点击同意（前端预留，待接后台循环）
+    val continueWorkAfterDaily: Boolean = false,// 日常完成后继续打工循环（前端预留）
     val doShout: Boolean = false,               // 收尾世界喊话开关
     val shoutRepeatCount: Int = 1,              // 喊话重复次数 1-20
     val shoutIntervalSec: Int = 1800,           // 多次喊话间隔（秒，1-86400；建议 >=1800）
-    val shoutPrefix: String = "",               // 可选喊话前缀（拼接在正文前）
+    val shoutPrefix: String = "",               // 世界喊话自定义内容（0-25字，拼接职业+职能）
+    val shoutJob: String = "剑士",              // 职业：剑士/游侠/法师/刺客/服事
+    val shoutRole: String = "输出",             // 职能：输出/坦克/治疗/辅助
     val shoutText: String = "日常打卡完成，祝大家出金！",
+    val doEnterDungeonShout: Boolean = false,   // 进本喊话开关（前端预留，待接后台循环）
+    val enterShoutMode: Int = 0,                // 0-3 对应第1-4条，4 为顺序轮换
+    val enterShoutLine1: String = "麦芬小助手为您服务",
+    val enterShoutLine2: String = "麦芬小助手为您服务",
+    val enterShoutLine3: String = "麦芬小助手为您服务",
+    val enterShoutLine4: String = "麦芬小助手为您服务",
+    val doEndBattleShout: Boolean = true,       // 战斗结束回主页后自动发送上方「世界喊话」招人（后台循环待接入）
     // 战斗组
     val doElong: Boolean = true,                // 开启恶龙日常
     val elongCount: Int = 3,                    // 恶龙场次 0-3（正常邀请+佣兵流程场次）
@@ -67,6 +78,11 @@ data class MuffinConfig(
         const val MAX_SHOUT_INTERVAL_SEC = 86400
         const val MIN_SHOUT_REPEAT = 1
         const val MAX_SHOUT_REPEAT = 20
+        const val MAX_WORK_SHOUT_LEN = 25
+
+        val SHOUT_JOBS = listOf("剑士", "游侠", "法师", "刺客", "服事")
+        val SHOUT_ROLES = listOf("输出", "坦克", "治疗", "辅助")
+        val ENTER_SHOUT_MODES = listOf("第1条", "第2条", "第3条", "第4条", "轮换")
 
         fun sanitize(c: MuffinConfig): MuffinConfig = c.copy(
             elongCount = c.elongCount.coerceIn(0, 3),
@@ -75,7 +91,15 @@ data class MuffinConfig(
             guildWaterPaidCount = c.guildWaterPaidCount.coerceIn(0, 4),
             hamsterBallMaxDiamonds = c.hamsterBallMaxDiamonds.coerceIn(0, 2000),
             shoutRepeatCount = c.shoutRepeatCount.coerceIn(MIN_SHOUT_REPEAT, MAX_SHOUT_REPEAT),
-            shoutIntervalSec = c.shoutIntervalSec.coerceIn(MIN_SHOUT_INTERVAL_SEC, MAX_SHOUT_INTERVAL_SEC)
+            shoutIntervalSec = c.shoutIntervalSec.coerceIn(MIN_SHOUT_INTERVAL_SEC, MAX_SHOUT_INTERVAL_SEC),
+            shoutPrefix = c.shoutPrefix.take(MAX_WORK_SHOUT_LEN),
+            shoutJob = if (c.shoutJob in SHOUT_JOBS) c.shoutJob else SHOUT_JOBS.first(),
+            shoutRole = if (c.shoutRole in SHOUT_ROLES) c.shoutRole else SHOUT_ROLES.first(),
+            enterShoutMode = c.enterShoutMode.coerceIn(0, ENTER_SHOUT_MODES.lastIndex),
+            enterShoutLine1 = c.enterShoutLine1.take(MAX_WORK_SHOUT_LEN),
+            enterShoutLine2 = c.enterShoutLine2.take(MAX_WORK_SHOUT_LEN),
+            enterShoutLine3 = c.enterShoutLine3.take(MAX_WORK_SHOUT_LEN),
+            enterShoutLine4 = c.enterShoutLine4.take(MAX_WORK_SHOUT_LEN)
         )
     }
 }
@@ -86,6 +110,8 @@ class MuffinConfigRepo(private val context: Context) {
     private object K {
         val autoHosting = booleanPreferencesKey("auto_hosting")
         val restoreAcceptInvite = booleanPreferencesKey("restore_accept_invite")
+        val autoAcceptInvite = booleanPreferencesKey("auto_accept_invite")
+        val continueWorkAfterDaily = booleanPreferencesKey("continue_work_after_daily")
         val doElong = booleanPreferencesKey("do_elong")
         val elong = intPreferencesKey("elong_count")
         val doElongMatch = booleanPreferencesKey("do_elong_match")
@@ -125,7 +151,16 @@ class MuffinConfigRepo(private val context: Context) {
         val shoutRepeatCount = intPreferencesKey("shout_repeat_count")
         val shoutIntervalSec = intPreferencesKey("shout_interval_sec")
         val shoutPrefix = stringPreferencesKey("shout_prefix")
+        val shoutJob = stringPreferencesKey("shout_job")
+        val shoutRole = stringPreferencesKey("shout_role")
         val shoutText = stringPreferencesKey("shout_text")
+        val doEnterDungeonShout = booleanPreferencesKey("do_enter_dungeon_shout")
+        val enterShoutMode = intPreferencesKey("enter_shout_mode")
+        val enterShoutLine1 = stringPreferencesKey("enter_shout_line_1")
+        val enterShoutLine2 = stringPreferencesKey("enter_shout_line_2")
+        val enterShoutLine3 = stringPreferencesKey("enter_shout_line_3")
+        val enterShoutLine4 = stringPreferencesKey("enter_shout_line_4")
+        val doEndBattleShout = booleanPreferencesKey("do_end_battle_shout")
         val auto = booleanPreferencesKey("auto_daily")
         val enableDetailedLog = booleanPreferencesKey("enable_detailed_log")
     }
@@ -135,11 +170,22 @@ class MuffinConfigRepo(private val context: Context) {
             MuffinConfig(
                 autoHosting = p[K.autoHosting] ?: false,
                 restoreAcceptInvite = p[K.restoreAcceptInvite] ?: true,
+                autoAcceptInvite = p[K.autoAcceptInvite] ?: true,
+                continueWorkAfterDaily = p[K.continueWorkAfterDaily] ?: false,
                 doShout = p[K.shout] ?: false,
                 shoutRepeatCount = p[K.shoutRepeatCount] ?: 1,
                 shoutIntervalSec = p[K.shoutIntervalSec] ?: 1800,
                 shoutPrefix = p[K.shoutPrefix] ?: "",
+                shoutJob = p[K.shoutJob] ?: MuffinConfig.SHOUT_JOBS.first(),
+                shoutRole = p[K.shoutRole] ?: MuffinConfig.SHOUT_ROLES.first(),
                 shoutText = p[K.shoutText] ?: "日常打卡完成，祝大家出金！",
+                doEnterDungeonShout = p[K.doEnterDungeonShout] ?: false,
+                enterShoutMode = p[K.enterShoutMode] ?: 0,
+                enterShoutLine1 = p[K.enterShoutLine1] ?: "麦芬小助手为您服务",
+                enterShoutLine2 = p[K.enterShoutLine2] ?: "麦芬小助手为您服务",
+                enterShoutLine3 = p[K.enterShoutLine3] ?: "麦芬小助手为您服务",
+                enterShoutLine4 = p[K.enterShoutLine4] ?: "麦芬小助手为您服务",
+                doEndBattleShout = p[K.doEndBattleShout] ?: true,
                 doElong = p[K.doElong] ?: true,
                 elongCount = p[K.elong] ?: 3,
                 doElongMatch = p[K.doElongMatch] ?: true,
@@ -186,6 +232,8 @@ class MuffinConfigRepo(private val context: Context) {
         context.dataStore.edit { p ->
             p[K.autoHosting] = safe.autoHosting
             p[K.restoreAcceptInvite] = safe.restoreAcceptInvite
+            p[K.autoAcceptInvite] = safe.autoAcceptInvite
+            p[K.continueWorkAfterDaily] = safe.continueWorkAfterDaily
             p[K.doElong] = safe.doElong
             p[K.elong] = safe.elongCount
             p[K.doElongMatch] = safe.doElongMatch
@@ -225,7 +273,16 @@ class MuffinConfigRepo(private val context: Context) {
             p[K.shoutRepeatCount] = safe.shoutRepeatCount
             p[K.shoutIntervalSec] = safe.shoutIntervalSec
             p[K.shoutPrefix] = safe.shoutPrefix
+            p[K.shoutJob] = safe.shoutJob
+            p[K.shoutRole] = safe.shoutRole
             p[K.shoutText] = safe.shoutText
+            p[K.doEnterDungeonShout] = safe.doEnterDungeonShout
+            p[K.enterShoutMode] = safe.enterShoutMode
+            p[K.enterShoutLine1] = safe.enterShoutLine1
+            p[K.enterShoutLine2] = safe.enterShoutLine2
+            p[K.enterShoutLine3] = safe.enterShoutLine3
+            p[K.enterShoutLine4] = safe.enterShoutLine4
+            p[K.doEndBattleShout] = safe.doEndBattleShout
             p[K.auto] = safe.autoDaily
             p[K.enableDetailedLog] = safe.enableDetailedLog
         }

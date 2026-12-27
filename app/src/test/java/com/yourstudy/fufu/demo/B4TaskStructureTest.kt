@@ -38,6 +38,7 @@ import com.yourstudy.fufu.demo.script.UntilPageStep
 import com.yourstudy.fufu.demo.script.WaitForImageStep
 import com.yourstudy.fufu.demo.script.WaitTargetStep
 import com.yourstudy.fufu.demo.script.WaitStep
+import com.yourstudy.fufu.demo.script.WorkLoopStep
 import com.yourstudy.fufu.demo.script.script
 import com.yourstudy.fufu.demo.script.tasks.ActivityTasks.runActivityHubClaims
 import com.yourstudy.fufu.demo.script.tasks.ActivityTasks.runStarCompanion
@@ -72,6 +73,7 @@ import com.yourstudy.fufu.demo.script.tasks.ShoutTasks.runWorldShout
 import com.yourstudy.fufu.demo.script.tasks.TaskNav
 import com.yourstudy.fufu.demo.script.tasks.TaskNav.convergeToTown
 import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
+import com.yourstudy.fufu.demo.script.tasks.WorkLoopTasks
 import com.yourstudy.fufu.demo.ui.MainViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,6 +112,12 @@ class B4TaskStructureTest {
                     addAll(flattenSteps(step.beforeRound.steps))
                     addAll(flattenSteps(step.onPoll.steps))
                     addAll(flattenSteps(step.onRoundSuccess.steps))
+                }
+                is WorkLoopStep -> {
+                    addAll(flattenSteps(step.onCleanup.steps))
+                    addAll(flattenSteps(step.onInvite.steps))
+                    addAll(flattenSteps(step.onBattleToTown.steps))
+                    step.enterShoutLines.firstOrNull()?.let { addAll(flattenSteps(step.onEnterBattleShout(it).steps)) }
                 }
                 else -> Unit
             }
@@ -335,7 +343,7 @@ class B4TaskStructureTest {
             idxMonthSignin, idxHandbook, idxActivityHub, idxStar, idxTreasure, idxPaperPlane,
             idxShout, idxRestore
         )
-        assertTrue("所有 27 段关键锚点均应按序存在于全流程", order.all { it >= 0 })
+        assertTrue("所有 27 段关键锚点均应存在于完整日常流程", order.all { it >= 0 })
         assertEquals("各段组合顺序应严格按顺序递增（收尾重开接受邀请放在喊话后的最后一步）", order.sorted(), order)
     }
 
@@ -648,6 +656,29 @@ class B4TaskStructureTest {
         assertEquals(3, clamped.mijingStaminaBuyCount)
         assertEquals(1, clamped.shoutRepeatCount)
         assertEquals(1, clamped.shoutIntervalSec)
+
+        // 打工前端新增字段默认值与边界裁剪
+        assertTrue(def.autoAcceptInvite)
+        assertFalse(def.continueWorkAfterDaily)
+        assertEquals("剑士", def.shoutJob)
+        assertEquals("输出", def.shoutRole)
+        assertFalse(def.doEnterDungeonShout)
+        assertTrue(def.doEndBattleShout)
+        val longText = "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十"
+        val workClamped = MuffinConfig.sanitize(
+            MuffinConfig(
+                shoutPrefix = longText,
+                shoutJob = "非法职业",
+                shoutRole = "非法职能",
+                enterShoutMode = 99,
+                enterShoutLine1 = longText
+            )
+        )
+        assertEquals(MuffinConfig.MAX_WORK_SHOUT_LEN, workClamped.shoutPrefix.length)
+        assertEquals("剑士", workClamped.shoutJob)
+        assertEquals("输出", workClamped.shoutRole)
+        assertEquals(4, workClamped.enterShoutMode)
+        assertEquals(MuffinConfig.MAX_WORK_SHOUT_LEN, workClamped.enterShoutLine1.length)
     }
 
     @Test
@@ -1061,7 +1092,114 @@ class B4TaskStructureTest {
         val idxMax = enabled.indexOfFirst { it is TapStep && it.x == 544f && it.y == 934f }
         val idxUpgrade = enabled.indexOfFirst { it is TapStep && it.x == 360f && it.y == 992f }
         val idxClose = enabled.indexOfFirst { it is TapStep && it.x == 360f && it.y == 120f }
-        assertTrue("必须先点最大(544,934)再点升级(360,992)再关弹窗(360,120)", idxMax in 0 until idxUpgrade && idxUpgrade < idxClose)
+        assertTrue(
+            "必须先点最大(544,934)再点升级(360,992)再关弹窗(360,120)",
+            idxMax in 0 until idxUpgrade && idxUpgrade < idxClose
+        )
         assertTrue("退出应点击左下返回(88,1205)", enabled.any { it is TapStep && it.x == 88f && it.y == 1205f })
+    }
+
+    @Test
+    fun pureWorkMode_skipsAntiDisturbFixesChatCoordsAndEntersWorkLoop() {
+        val pureCfg = MuffinConfig(
+            autoHosting = true,
+            autoAcceptInvite = true,
+            doEndBattleShout = true,
+            doShout = true,
+            shoutPrefix = "aaa",
+            shoutJob = "剑士",
+            shoutRole = "输出",
+            shoutText = "bbb",
+            doEnterDungeonShout = true,
+            enterShoutMode = 4,
+            enterShoutLine1 = "进1",
+            enterShoutLine2 = "进2",
+            enterShoutLine3 = "",
+            enterShoutLine4 = "",
+            doElong = false,
+            doMijing = false,
+            doGuildWatering = false,
+            doGuildServiceBuy = false,
+            doGuildQuests = false,
+            doGuildHamsterBall = false,
+            doGuildWishWall = false,
+            doGuildInvestigation = false,
+            doResource = false,
+            doCatOven = false,
+            doHamsterShop = false,
+            doEquip = false,
+            doEquipRefine = false,
+            doEquipMelt = false,
+            doMonthSignin = false,
+            doHandbookClaim = false,
+            doHandbookWeekly = false,
+            doMonthCard = false,
+            doFreeGift = false,
+            doStarCompanion = false,
+            doPetEnhance = false,
+            doActiveSkillCast = false,
+            doSkillResetUpgrade = false,
+            doStarPathUpgrade = false,
+            doTreasureLake = false,
+            doPaperPlane = false
+        )
+        assertTrue("全日常关且打工开时应进入纯打工模式", WorkLoopTasks.isPureWorkMode(pureCfg))
+        assertEquals("aaa 剑士输出 bbb", ShoutTasks.buildWorkShoutMessage(pureCfg))
+        assertEquals(listOf("进1", "进2"), WorkLoopTasks.resolveEnterShoutLines(pureCfg))
+
+        val steps = flatten(SampleScripts.muffinDailyV3(pureCfg))
+        assertFalse(
+            "纯打工模式禁止在开局把接受邀请切换为拒绝",
+            steps.any { it is LogStep && "切换拒绝邀请" in it.message }
+        )
+        assertTrue(
+            "纯打工模式必须先确认开启接受邀请与系统托管",
+            steps.any { it is IfExistsStep && it.templateName == "muffin/toggle_jieshou_off.png" } &&
+                steps.any { it is FindImageStep && it.action.templateName == "muffin/btn_kaishi_tuoguan.png" }
+        )
+        assertTrue("纯打工模式必须进入 WorkLoopStep 持续监听", steps.any { it is WorkLoopStep })
+        val tpls = referencedTemplates(steps)
+        assertTrue("应包含组队邀请模板", WorkLoopTasks.TPL_TEAM_INVITE in tpls)
+        assertTrue("应包含聊天发送蓝钮模板", ShoutTasks.TPL_CHAT_SEND in tpls)
+        assertTrue("应包含托管总结弹窗模板", com.yourstudy.fufu.demo.script.tasks.LaunchTasks.TPL_TUOGUAN_SUMMARY in tpls)
+        assertTrue("应包含空房等待加入槽位模板", WorkLoopTasks.TPL_EMPTY_SLOT in tpls)
+        assertTrue("应包含战斗结算一键全赞模板", WorkLoopTasks.TPL_LIKE_ALL in tpls)
+        assertTrue(
+            "一键全赞必须叠加亮橙颜色门控并在点赞后点击下方空白处 (360,1165) 提前退出结算",
+            steps.any { it is IfColorExistsStep && it.color == WorkLoopTasks.LIKE_ALL_ORANGE && it.tolerance == WorkLoopTasks.LIKE_ALL_ORANGE_TOLERANCE } &&
+                steps.any { it is TapStep && it.x == 360f && it.y == 1165f }
+        )
+        assertTrue("应包含空房离开队伍按钮检查", "muffin/btn_likai_duiwu.png" in tpls)
+        assertTrue(
+            "空房离队必须叠加房主「开始匹配」亮蓝门控（防 6 人恶龙半满房误退）",
+            steps.any { it is IfColorExistsStep && it.color == WorkLoopTasks.MATCH_ACTIVE_BLUE && it.tolerance == WorkLoopTasks.MATCH_BLUE_TOLERANCE }
+        )
+        assertTrue("应包含主城正在组队 1/4 气泡检查", steps.any { it is IfTextExistsStep && it.query == "1/4" })
+        assertTrue(
+            "副本大厅兜底应检测万能返回模板 btn_back_universal 并点击 (88,1205)",
+            "muffin/btn_back_universal.png" in tpls &&
+                steps.any { it is TapStep && it.x == 88f && it.y == 1205f }
+        )
+        assertTrue(
+            "进本喊话必须走通用底部快捷输入框 (121,1117) 并点确定 (616,1216) 直接发送",
+            steps.any { it is TapStep && it.x == 121f && it.y == 1117f } &&
+                steps.any { it is TapStep && it.x == 616f && it.y == 1216f }
+        )
+        assertTrue(
+            "托管总结弹窗应点击橙色确定按钮 (360,830)",
+            steps.any { it is TapStep && it.x == 360f && it.y == 830f }
+        )
+        assertTrue(
+            "聊天发送必须兼容两档实测底栏高度 (1173 / 1209)、世界页签 (202,90) 并动态点击发送蓝钮",
+            steps.any { it is TapStep && it.x == 202f && it.y == 90f } &&
+                steps.any { it is TapStep && it.x == 283f && it.y == 1173f } &&
+                steps.any { it is TapStep && it.x == 283f && it.y == 1209f } &&
+                steps.any { it is FindImageStep && it.action.templateName == ShoutTasks.TPL_CHAT_SEND }
+        )
+        assertTrue(
+            "自动同意必须叠加蓝钮门控并点击 (613,663)",
+            steps.any { it is IfColorExistsStep && it.color == WorkLoopTasks.AGREE_BLUE && it.tolerance == WorkLoopTasks.AGREE_BLUE_TOLERANCE } &&
+                steps.any { it is TapStep && it.x == 613f && it.y == 663f }
+        )
     }
 }

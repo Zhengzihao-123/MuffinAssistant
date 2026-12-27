@@ -90,13 +90,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             shoutPrefix = current.shoutPrefix,
             shoutIntervalSec = current.shoutIntervalSec,
             hamsterBallMaxDiamonds = current.hamsterBallMaxDiamonds,
-            guildWishItemName = current.guildWishItemName
+            guildWishItemName = current.guildWishItemName,
+            enterShoutLine1 = current.enterShoutLine1,
+            enterShoutLine2 = current.enterShoutLine2,
+            enterShoutLine3 = current.enterShoutLine3,
+            enterShoutLine4 = current.enterShoutLine4
         ) == current && (
             safe.shoutText != current.shoutText ||
                 safe.shoutPrefix != current.shoutPrefix ||
                 safe.shoutIntervalSec != current.shoutIntervalSec ||
                 safe.hamsterBallMaxDiamonds != current.hamsterBallMaxDiamonds ||
-                safe.guildWishItemName != current.guildWishItemName
+                safe.guildWishItemName != current.guildWishItemName ||
+                safe.enterShoutLine1 != current.enterShoutLine1 ||
+                safe.enterShoutLine2 != current.enterShoutLine2 ||
+                safe.enterShoutLine3 != current.enterShoutLine3 ||
+                safe.enterShoutLine4 != current.enterShoutLine4
             )
         val prevAutoDaily = lastScheduledAutoDaily ?: current.autoDaily
 
