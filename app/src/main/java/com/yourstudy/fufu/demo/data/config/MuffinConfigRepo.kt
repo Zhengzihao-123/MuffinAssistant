@@ -58,6 +58,7 @@ data class MuffinConfig(
     val doPetEnhance: Boolean = true,           // B6：麦乐兽强化（左宠固定点按，升1级×2，耗金币材料）
     val doActiveSkillCast: Boolean = true,      // 主动释放技能（切手动→等20s→连点技能10s→切回自动）
     val doSkillResetUpgrade: Boolean = false,   // B6：升级技能（重置无畏再回升，破坏性动作，默认关）
+    val doStarPathUpgrade: Boolean = false,     // 星途强化（稚星道途6星位依次最大升级，耗金币星材，默认关）
     val autoDaily: Boolean = false,             // D5：每天 05:30 自动跑
     // 其他组
     val enableDetailedLog: Boolean = true,      // B4：控制 DEBUG 详细日志展示与保留
@@ -121,6 +122,7 @@ class MuffinConfigRepo(private val context: Context) {
         val doPetEnhance = booleanPreferencesKey("do_pet_enhance")
         val doActiveSkillCast = booleanPreferencesKey("do_active_skill_cast")
         val doSkillResetUpgrade = booleanPreferencesKey("do_skill_reset_upgrade")
+        val doStarPathUpgrade = booleanPreferencesKey("do_star_path_upgrade")
         val shout = booleanPreferencesKey("do_shout")
         val shoutRepeatCount = intPreferencesKey("shout_repeat_count")
         val shoutIntervalSec = intPreferencesKey("shout_interval_sec")
@@ -175,6 +177,7 @@ class MuffinConfigRepo(private val context: Context) {
                 doPetEnhance = p[K.doPetEnhance] ?: true,
                 doActiveSkillCast = p[K.doActiveSkillCast] ?: true,
                 doSkillResetUpgrade = p[K.doSkillResetUpgrade] ?: false,
+                doStarPathUpgrade = p[K.doStarPathUpgrade] ?: false,
                 autoDaily = p[K.auto] ?: false,
                 enableDetailedLog = p[K.enableDetailedLog] ?: true,
             )
@@ -221,6 +224,7 @@ class MuffinConfigRepo(private val context: Context) {
             p[K.doPetEnhance] = safe.doPetEnhance
             p[K.doActiveSkillCast] = safe.doActiveSkillCast
             p[K.doSkillResetUpgrade] = safe.doSkillResetUpgrade
+            p[K.doStarPathUpgrade] = safe.doStarPathUpgrade
             p[K.shout] = safe.doShout
             p[K.shoutRepeatCount] = safe.shoutRepeatCount
             p[K.shoutIntervalSec] = safe.shoutIntervalSec

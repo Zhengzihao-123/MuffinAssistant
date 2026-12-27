@@ -30,6 +30,7 @@ object TaskNav {
     // 严格收紧到右上「队伍」按钮区（y=250..390），排除下方 y=397 同形旗标的「结伴」图标
     val battleTeamRoi = RelativeRect.fromBase720(625, 250, 95, 140)
     val hostingBtnRoi = RelativeRect(0.75f, 0.55f, 0.25f, 0.35f)
+    val blankHintRoi = RelativeRect.fromBase720(180, 780, 360, 380)
     private val skillTreeHeaderRoi = RelativeRect.fromBase720(180, 540, 360, 160)
 
     /** 亮态主城底栏「冒险」暖白底色（实测亮态 165–169 px；暗遮罩下 0 px） */
@@ -179,6 +180,13 @@ object TaskNav {
         }
         ifExists("muffin/tab_adventure.png", threshold = 0.72, roi = tabAdventureRoi) {
             ifNotExists("muffin/btn_tuoguan.png", threshold = 0.80, roi = hostingBtnRoi) {
+                // 暗遮罩弹窗（如离线奖励结算卡/获得奖励/升级提示）会压低 btn_tuoguan 而 tab_adventure 仍达 0.98–1.00：
+                // 仅在无托管钮的暗遮罩/战斗态触发 OCR，直接点击「点击空白」提示自身避开下方按钮
+                ifTextExists("点击空白", roi = blankHintRoi) {
+                    clickText("点击空白", roi = blankHintRoi)
+                    log("$caller：OCR 检测到「点击空白」提示弹窗 → 点击空白处关闭")
+                    sleep(900)
+                }
                 ifTextExists("队伍", roi = battleTeamRoi) {
                     clickText("队伍", roi = battleTeamRoi)
                     log("$caller：OCR 检测到副本战斗「队伍」按钮（兼容梦魇等暗背景） → 展开队面板直接退队")

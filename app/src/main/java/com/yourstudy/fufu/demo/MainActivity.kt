@@ -647,6 +647,12 @@ private fun DailyGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
             checked = cfg.doSkillResetUpgrade,
             onCheckedChange = { onUpdate(cfg.copy(doSkillResetUpgrade = it)) }
         )
+        ConfigSwitchRow(
+            label = "星途强化（稚星道途，默认关）",
+            subtitle = "从左到右、从上到下依次最大升级 6 个星位直至按钮变灰，耗金币与星材",
+            checked = cfg.doStarPathUpgrade,
+            onCheckedChange = { onUpdate(cfg.copy(doStarPathUpgrade = it)) }
+        )
         HorizontalDivider()
         ConfigSwitchRow(
             label = "每天 05:30 自动跑",

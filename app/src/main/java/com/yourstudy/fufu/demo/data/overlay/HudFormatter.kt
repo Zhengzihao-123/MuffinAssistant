@@ -40,6 +40,7 @@ object HudFormatter {
         "宝藏湖" in message -> "宝藏湖"
         "每周任务" in message -> "每周活跃"
         "冒险手册" in message || "每日任务" in message -> "冒险手册"
+        "星途" in message || "稚星道途" in message -> "星途强化"
         "重置" in message && "技能" in message -> "升级技能"
         "战术技能" in message || "主动释放技能" in message -> "释放技能"
         "麦乐兽" in message -> "麦乐兽强化"

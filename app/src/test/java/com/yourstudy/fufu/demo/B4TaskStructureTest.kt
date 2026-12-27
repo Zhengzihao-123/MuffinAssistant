@@ -65,6 +65,8 @@ import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runRestoreWorkMode
 import com.yourstudy.fufu.demo.script.tasks.PetTasks.runPetEnhance
 import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runActiveSkillCast
 import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runSkillResetUpgrade
+import com.yourstudy.fufu.demo.script.tasks.StarPathTasks
+import com.yourstudy.fufu.demo.script.tasks.StarPathTasks.runStarPathUpgrade
 import com.yourstudy.fufu.demo.script.tasks.ShoutTasks
 import com.yourstudy.fufu.demo.script.tasks.ShoutTasks.runWorldShout
 import com.yourstudy.fufu.demo.script.tasks.TaskNav
@@ -311,6 +313,7 @@ class B4TaskStructureTest {
                     doEquipMelt = true,
                     doPetEnhance = true,
                     doSkillResetUpgrade = true,
+                    doStarPathUpgrade = true,
                     doMonthSignin = true,
                     doHandbookClaim = true,
                     doHandbookWeekly = true,
@@ -343,6 +346,7 @@ class B4TaskStructureTest {
         val idxEquipMelt = full.indexOfFirst { it is TapStep && it.x == 359f && it.y == 940f }
         val idxPet = full.indexOfFirst { it is WaitTargetStep && it.targetId == "pet_page_anchor" }
         val idxSkill = full.indexOfFirst { it is LogStep && it.message == "【升级技能】开始（固定点击重置左上技能后回升）" }
+        val idxStarPath = full.indexOfFirst { it is LogStep && it.message == "【星途强化】开始（从左到右从上到下依次最大升级）" }
         val idxMonthSignin = full.indexOfFirst { it is WaitForImageStep && it.templateName == "muffin/panel_month_signin.png" }
         val idxHandbook = full.indexOfFirst { it is LogStep && it.message == "【冒险手册】每日任务与积分宝箱领取" }
         val idxActivityHub = full.indexOfFirst { it is IfExistsStep && it.templateName == "muffin/btn_free_gift.png" }
@@ -356,11 +360,11 @@ class B4TaskStructureTest {
             idxLaunch, idxAntiDisturb, idxDragon, idxDungeon,
             idxGuildWater, idxGuildService, idxGuildQuests, idxGuildBall, idxGuildWish, idxGuildInvestigation,
             idxHelper, idxMoyu, idxCatOven, idxHamster,
-            idxEquip, idxEquipRefine, idxEquipMelt, idxPet, idxSkill,
+            idxEquip, idxEquipRefine, idxEquipMelt, idxPet, idxSkill, idxStarPath,
             idxMonthSignin, idxHandbook, idxActivityHub, idxStar, idxTreasure, idxPaperPlane,
             idxShout, idxRestore
         )
-        assertTrue("所有 27 段关键锚点均应按序存在于全流程", order.all { it >= 0 })
+        assertTrue("所有 28 段关键锚点均应按序存在于全流程", order.all { it >= 0 })
         assertEquals("各段组合顺序应严格按顺序递增（收尾重开接受邀请放在喊话后的最后一步）", order.sorted(), order)
     }
 
@@ -986,6 +990,11 @@ class B4TaskStructureTest {
             assertTrue("$label 应含直接离队检测", "muffin/btn_likai_duiwu.png" in tpls)
             assertTrue("$label 应含通用「正在组」气泡离队兜底", "muffin/icon_team_bubble_universal.png" in tpls)
             assertTrue("$label 应含副本战斗「队伍」旗标离队兜底", "muffin/btn_battle_team.png" in tpls)
+            assertTrue("$label 应含浅色离线奖励结算卡模板", "muffin/popup_offline_modal.png" in tpls)
+            assertTrue(
+                "$label 应含暗遮罩「点击空白」OCR 通用关闭兜底",
+                steps.any { it is IfTextExistsStep && it.query == "点击空白" }
+            )
             assertTrue(
                 "$label 应含背景无关的 OCR「队伍」兜底（兼容梦魇暗背景）",
                 steps.any { it is IfTextExistsStep && it.query == "队伍" }
@@ -1038,5 +1047,47 @@ class B4TaskStructureTest {
             entrySteps.any { it is IfNotExistsStep && it.templateName == "muffin/btn_battle_team.png" } &&
                 entrySteps.any { it is IfExistsStep && it.templateName == "muffin/btn_tuoguan.png" }
         )
+    }
+
+    @Test
+    fun starPathUpgrade_gatesOnConfigAndColorGate() {
+        assertFalse("星途强化消耗金币与星材，默认应关闭", MuffinConfig().doStarPathUpgrade)
+        val disabled = flatten(script { runStarPathUpgrade(MuffinConfig(doStarPathUpgrade = false)) })
+        assertTrue("关闭星途强化不应产生任何步骤", disabled.isEmpty())
+
+        val enabled = flatten(script { runStarPathUpgrade(MuffinConfig(doStarPathUpgrade = true)) })
+        val tpls = referencedTemplates(enabled)
+        assertTrue("应包含旅人页稚星道途入口模板", StarPathTasks.TPL_ENTRY in tpls)
+        assertTrue("应包含启明页签锚点模板", StarPathTasks.TPL_PANEL in tpls)
+        assertTrue("应包含弹窗最大按钮模板", StarPathTasks.TPL_MAX_BTN in tpls)
+
+        // 校验 6 个星位严格按「从左到右、从上到下」顺序出现
+        val slotCoords = StarPathTasks.SLOTS.map { it.x.toFloat() to it.y.toFloat() }
+        assertEquals(
+            listOf(82f to 402f, 638f to 402f, 82f to 580f, 638f to 580f, 82f to 757f, 638f to 757f),
+            slotCoords
+        )
+        val slotTapIndices = slotCoords.map { (x, y) ->
+            enabled.indexOfFirst { it is TapStep && it.x == x && it.y == y }
+        }
+        assertTrue("6 个星位点击必须全部存在", slotTapIndices.all { it >= 0 })
+        assertEquals("6 个星位点击必须按从左到右、从上到下严格递增", slotTapIndices.sorted(), slotTapIndices)
+
+        // 灰度无法区分蓝/灰升级钮，必须叠加 0xFF6C92C2 tol=25 颜色门控
+        assertEquals(
+            "每个星位最大与升级前后均应受亮蓝门控（6×2=12）",
+            12,
+            enabled.count {
+                it is IfColorExistsStep &&
+                    it.color == StarPathTasks.UPGRADE_ACTIVE_BLUE &&
+                    it.tolerance == StarPathTasks.UPGRADE_BLUE_TOLERANCE
+            }
+        )
+        // 验证先点最大再点升级
+        val idxMax = enabled.indexOfFirst { it is TapStep && it.x == 544f && it.y == 934f }
+        val idxUpgrade = enabled.indexOfFirst { it is TapStep && it.x == 360f && it.y == 992f }
+        val idxClose = enabled.indexOfFirst { it is TapStep && it.x == 360f && it.y == 120f }
+        assertTrue("必须先点最大(544,934)再点升级(360,992)再关弹窗(360,120)", idxMax in 0 until idxUpgrade && idxUpgrade < idxClose)
+        assertTrue("退出应点击左下返回(88,1205)", enabled.any { it is TapStep && it.x == 88f && it.y == 1205f })
     }
 }

@@ -23,6 +23,7 @@ import com.yourstudy.fufu.demo.script.tasks.ShoutTasks.runWorldShout
 import com.yourstudy.fufu.demo.script.tasks.SigninTasks.runMonthSignin
 import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runActiveSkillCast
 import com.yourstudy.fufu.demo.script.tasks.SkillTasks.runSkillResetUpgrade
+import com.yourstudy.fufu.demo.script.tasks.StarPathTasks.runStarPathUpgrade
 import com.yourstudy.fufu.demo.script.tasks.TreasureTasks.runTreasureLake
 
 /**
@@ -40,7 +41,7 @@ object SampleScripts {
                 " / 买体力${if (cfg.doMijingStaminaBuy) "${cfg.mijingStaminaBuyCount}" else "关"}" +
                 " / 旅团[浇水${cfg.doGuildWatering}/服${cfg.doGuildServiceBuy}/任${cfg.doGuildQuests}/球${cfg.doGuildHamsterBall}(≤${cfg.hamsterBallMaxDiamonds}钻)/愿${cfg.doGuildWishWall}/调${cfg.doGuildInvestigation}]" +
                 " / 资源${cfg.doResource} / 烤箱${cfg.doCatOven} / 百货${cfg.doHamsterShop}" +
-                " / 摸鱼${cfg.doMoyu} / 强洗熔${cfg.doEquip}/${cfg.doEquipRefine}/${cfg.doEquipMelt} / 放技${cfg.doActiveSkillCast}" +
+                " / 摸鱼${cfg.doMoyu} / 强洗熔${cfg.doEquip}/${cfg.doEquipRefine}/${cfg.doEquipMelt} / 放技${cfg.doActiveSkillCast} / 星途${cfg.doStarPathUpgrade}" +
                 " / 喊话${cfg.doShout}(${cfg.shoutRepeatCount}×${cfg.shoutIntervalSec}s)"
         )
 
@@ -61,13 +62,14 @@ object SampleScripts {
         runCatOven(cfg)
         runHamsterShop(cfg)
 
-        // 5. 养成与装备组（装备强化1次 / 洗炼 / 熔炼 / 麦乐兽 / 主动释放技能 / 升级技能）
+        // 5. 养成与装备组（装备强化1次 / 洗炼 / 熔炼 / 麦乐兽 / 主动释放技能 / 升级技能 / 星途强化）
         runEquipUpgrade(cfg)
         runEquipRefine(cfg)
         runEquipMelt(cfg)
         runPetEnhance(cfg)
         runActiveSkillCast(cfg)
         runSkillResetUpgrade(cfg)
+        runStarPathUpgrade(cfg)
 
         // 6. 活动与任务领取组（月签到 / 冒险手册 / 活动免费礼包 / 星辰同行 / 宝藏湖 / 纸翼大作战）
         runMonthSignin(cfg)

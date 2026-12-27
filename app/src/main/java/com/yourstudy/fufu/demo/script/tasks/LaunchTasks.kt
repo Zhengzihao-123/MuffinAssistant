@@ -22,6 +22,7 @@ object LaunchTasks {
     private val hostingBtnRoi = RelativeRect(0.75f, 0.55f, 0.25f, 0.35f)
     private val hostingPopupRoi = RelativeRect(0.1f, 0.25f, 0.8f, 0.5f)
     private val hostingActionTextRoi = RelativeRect.fromBase720(220, 680, 280, 110)
+    private val offlineCardHeaderRoi = RelativeRect.fromBase720(220, 260, 280, 120)
 
     /** 段1：页面识别驱动进入主城 → 清理进城弹窗 → 连续点托管至出现「开始托管」后再点一次退出托管 */
     fun ScriptBuilder.runLaunchAndHosting(cfg: MuffinConfig) {
@@ -239,6 +240,12 @@ object LaunchTasks {
         ifExists("muffin/popup_offline.png") {
             tap(360, 1100)
             log("关闭离线奖励弹窗")
+            sleep(actionSleepMs)
+        }
+        // 浅色蓝框「离线奖励」结算卡与旧黄字 popup_offline.png 样式不同（旧模板仅 0.6225），独立模板兜底
+        ifExists("muffin/popup_offline_modal.png", threshold = 0.85, roi = offlineCardHeaderRoi) {
+            tap(360, 1100)
+            log("关闭离线奖励弹窗（结算卡）")
             sleep(actionSleepMs)
         }
     }
