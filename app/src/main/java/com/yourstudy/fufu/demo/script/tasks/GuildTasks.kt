@@ -9,11 +9,11 @@ import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
 /**
  * 旅团日常组（B6 + 2026-12-13 扩充 6 模块）：
  * - 旅团之树浇水（runGuildWatering）
- * - 服务区快速一键购买（runGuildServiceBuy，默认关）
+ * - 服务区快速一键购买（runGuildServiceBuy）
  * - 旅团任务与成就领取（runGuildQuests）
  * - 仓鼠球计划推球 + 可配置星钻门槛礼包购买（runGuildHamsterBall，默认阈值 0=只买免费）
  * - 许愿墙领取并自动重选上次所选道具（runGuildWishWall，默认记忆当前许愿图标并复选）
- * - 调查队镜像组队清秘钥（runGuildInvestigation，默认关）
+ * - 调查队镜像组队清秘钥（runGuildInvestigation）
  *
  * 组合根 [runGuildDailyGroup] 遵守「主城进 → 旅团大厅内按配置依次完成 → 主城出」聚合流契约，
  * 各独立入口同样完整支持单模块「主城进 → 主城出」测试与调用。
@@ -90,7 +90,7 @@ object GuildTasks {
         }
     }
 
-    /** 独立入口：旅团服务区快速一键购买（按上次自选清单，默认关） */
+    /** 独立入口：旅团服务区快速一键购买（按上次自选清单） */
     fun ScriptBuilder.runGuildServiceBuy(cfg: MuffinConfig) {
         if (!cfg.doGuildServiceBuy) return
         withGuildHall("旅团服务区") {
@@ -122,7 +122,7 @@ object GuildTasks {
         }
     }
 
-    /** 独立入口：旅团调查队自动清空秘钥（默认关） */
+    /** 独立入口：旅团调查队自动清空秘钥 */
     fun ScriptBuilder.runGuildInvestigation(cfg: MuffinConfig) {
         if (!cfg.doGuildInvestigation) return
         withGuildHall("旅团调查队") {

@@ -10,7 +10,7 @@ import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
 /**
  * 技能相关日常任务：
  * - [runActiveSkillCast]（默认开）：右下角齿轮切手动 → 等待 20s → 连点右侧战术技能图标 10s → 切回自动。
- * - [runSkillResetUpgrade]（B6，破坏性，默认关）：重置「无畏」技能再用返还材料回升完成升级计数。
+ * - [runSkillResetUpgrade]（B6）：固定点击重置左上技能再用返还材料回升完成升级计数。
  */
 object SkillTasks {
 

@@ -12,7 +12,7 @@ import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runEquipRefine
 import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runEquipUpgrade
 import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runHamsterShop
 import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runHandbookDailyClaim
-import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runResourceAndMoyu
+import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runResourceDaily
 import com.yourstudy.fufu.demo.script.tasks.GuildTasks.runGuildDailyGroup
 import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runAntiDisturb
 import com.yourstudy.fufu.demo.script.tasks.LaunchTasks.runLaunchAndHosting
@@ -41,7 +41,7 @@ object SampleScripts {
                 " / 买体力${if (cfg.doMijingStaminaBuy) "${cfg.mijingStaminaBuyCount}" else "关"}" +
                 " / 旅团[浇水${cfg.doGuildWatering}/服${cfg.doGuildServiceBuy}/任${cfg.doGuildQuests}/球${cfg.doGuildHamsterBall}(≤${cfg.hamsterBallMaxDiamonds}钻)/愿${cfg.doGuildWishWall}/调${cfg.doGuildInvestigation}]" +
                 " / 资源${cfg.doResource} / 烤箱${cfg.doCatOven} / 百货${cfg.doHamsterShop}" +
-                " / 摸鱼${cfg.doMoyu} / 强洗熔${cfg.doEquip}/${cfg.doEquipRefine}/${cfg.doEquipMelt} / 放技${cfg.doActiveSkillCast} / 星途${cfg.doStarPathUpgrade}" +
+                " / 强洗熔${cfg.doEquip}/${cfg.doEquipRefine}/${cfg.doEquipMelt} / 放技${cfg.doActiveSkillCast} / 星途${cfg.doStarPathUpgrade}" +
                 " / 喊话${cfg.doShout}(${cfg.shoutRepeatCount}×${cfg.shoutIntervalSec}s)"
         )
 
@@ -57,8 +57,8 @@ object SampleScripts {
         // 3. 旅团组（浇水 / 服务区 / 旅团任务 / 仓鼠球 / 许愿墙 / 调查队）
         runGuildDailyGroup(cfg)
 
-        // 4. 资源与商店组（麦芬助手收取&购买 → 猫猫烤箱 → 摸鱼 → 仓鼠百货）
-        runResourceAndMoyu(cfg)
+        // 4. 资源与商店组（麦芬助手收取&购买 → 猫猫烤箱 → 仓鼠百货）
+        runResourceDaily(cfg)
         runCatOven(cfg)
         runHamsterShop(cfg)
 

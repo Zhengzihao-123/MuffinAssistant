@@ -12,18 +12,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.ui.platform.ComposeView
 import com.yourstudy.fufu.demo.ui.SplashView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,15 +33,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -134,6 +135,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class ConfigTab(val label: String) {
+    WORK("打工"),
+    BATTLE("战斗"),
+    GUILD("旅团"),
+    DAILY("日常"),
+    OTHER("其他"),
+    LOG("日志")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptureScreen(
@@ -146,11 +156,18 @@ fun CaptureScreen(
     val runAction by viewModel.runAction.collectAsStateWithLifecycle()
     val cfg by viewModel.config.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(ConfigTab.WORK.ordinal) }
+    var pendingOverlayThenRun by rememberSaveable { mutableStateOf(false) }
+    val selectedTab = ConfigTab.entries.getOrElse(selectedTabIndex) { ConfigTab.WORK }
 
     // B2：冷启/热启的 auto_run 标记由 Compose 一次性消费后清除，统一走 requestRun
     LaunchedEffect(pendingAutoRun) {
         if (pendingAutoRun) {
             onAutoRunConsumed()
+            selectedTabIndex = ConfigTab.LOG.ordinal
+            if (FloatingWindowService.hasOverlayPermission(context)) {
+                FloatingWindowService.start(context)
+            }
             viewModel.requestRun("定时自动跑")
         }
     }
@@ -181,11 +198,18 @@ fun CaptureScreen(
         }
     }
 
-    // 从无障碍设置页返回时：若是为了跑脚本而开启的，由 ViewModel 决定自动续跑
+    // 从系统设置页返回时：处理悬浮窗授权后自动启动，以及无障碍授权自动续跑
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                if (pendingOverlayThenRun) {
+                    pendingOverlayThenRun = false
+                    if (FloatingWindowService.hasOverlayPermission(context)) {
+                        FloatingWindowService.start(context)
+                        viewModel.requestRun("悬浮窗授权续跑")
+                    }
+                }
                 viewModel.onAccessibilityReturned()
             }
         }
@@ -194,140 +218,202 @@ fun CaptureScreen(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("麦芬小助手") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("麦芬小助手") },
+                actions = {
+                    // 环境状态灯置于顶栏右侧，节省纵向空间并始终可见
+                    Row(
+                        modifier = Modifier.padding(end = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (state.projectionReady) "投屏 ✓" else "投屏 ✗",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (!state.projectionReady) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            if (state.inputServiceReady) "无障碍 ✓" else "无障碍 ✗",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (!state.inputServiceReady) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            // 底部固定单按钮：点击运行脚本时同时自动开启悬浮窗（暂停/停止/退出统一在悬浮窗操作）
+            Surface(
+                tonalElevation = 2.dp,
+                shadowElevation = 4.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.error?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            selectedTabIndex = ConfigTab.LOG.ordinal
+                            if (FloatingWindowService.hasOverlayPermission(context)) {
+                                FloatingWindowService.start(context)
+                                viewModel.requestRun("手动点击")
+                            } else {
+                                pendingOverlayThenRun = true
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text(if (state.loading) "处理中..." else "▶ 运行脚本", maxLines = 1)
+                    }
+                }
+            }
+        }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(12.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 环境状态灯（运行前需要两项都 ✓，缺哪项点运行时会自动引导）
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    if (state.projectionReady) "投屏 ✓" else "投屏 ✗",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (!state.projectionReady) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    if (state.inputServiceReady) "无障碍 ✓" else "无障碍 ✗",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (!state.inputServiceReady) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // B4：分组配置卡片（打工组 / 战斗组 / 旅团组 / 日常组 / 其他组）
-            WorkGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
-            BattleGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
-            GuildGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
-            DailyGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
-            OtherGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
-
-            // 脚本控制
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Button(
-                    onClick = { viewModel.requestRun("手动点击") },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (state.loading) "⏳ 处理中..." else "▶ 运行脚本")
-                }
-                OutlinedButton(
-                    onClick = { viewModel.stopScript() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("⏹ 停止")
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    if (FloatingWindowService.hasOverlayPermission(context)) {
-                        FloatingWindowService.start(context)
-                        (context as? Activity)?.moveTaskToBack(true)
-                    } else {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
+            // 顶部页签栏：点击直接切换页面（替代原折叠下拉列表）
+            PrimaryTabRow(selectedTabIndex = selectedTab.ordinal) {
+                ConfigTab.entries.forEach { tab ->
+                    Tab(
+                        selected = tab == selectedTab,
+                        onClick = { selectedTabIndex = tab.ordinal },
+                        text = {
+                            Text(
+                                text = tab.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip
                             )
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("🪟 启动悬浮窗（可回桌面控制脚本）")
+                        }
+                    )
+                }
             }
 
-            // 错误提示
-            state.error?.let {
-                Text(
-                    "⚠️ $it",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            HorizontalDivider()
-
-            Text("执行日志：", style = MaterialTheme.typography.titleSmall)
-            val logScroll = rememberScrollState()
-            Surface(
+            Crossfade(
+                targetState = selectedTab,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 200.dp, max = 320.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                color = Color(0xFF1E1E1E)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(logScroll)
-                        .padding(8.dp)
-                ) {
-                    if (logs.isEmpty()) {
-                        Text(
-                            "（点运行脚本开始）\n" +
-                                "缺授权会自动引导；报错会如实显示在这里。",
-                            color = Color(0xFF888888),
-                            fontSize = 13.sp
-                        )
-                    } else {
-                        // 纯 ASCII 前缀 + 只渲染最近 200 行：emoji 前缀曾触发 Compose
-                        // 固有宽度测量在框架 Layout 的 span 转换崩溃（2026-12-11 实测进程死）
-                        Text(
-                            text = logs.takeLast(200).joinToString("\n") { log ->
-                                val prefix = when (log.type) {
-                                    "OK" -> "[OK] "
-                                    "WARN" -> "[WARN] "
-                                    "ERROR" -> "[ERR] "
-                                    "INFO" -> "[INFO] "
-                                    else -> "[DBG] "
-                                }
-                                "$prefix ${log.message}"
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = Color(0xFFE0E0E0)
-                        )
+                    .weight(1f),
+                label = "config_tab_page"
+            ) { tab ->
+                if (tab == ConfigTab.LOG) {
+                    LogTabPage(logs = logs)
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        when (tab) {
+                            ConfigTab.WORK -> WorkGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                            ConfigTab.BATTLE -> BattleGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                            ConfigTab.GUILD -> GuildGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                            ConfigTab.DAILY -> DailyGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                            ConfigTab.OTHER -> OtherGroupCard(cfg = cfg, onUpdate = viewModel::saveConfig)
+                            ConfigTab.LOG -> Unit
+                        }
                     }
                 }
             }
-            // 日志新增时自动滚到底
-            LaunchedEffect(logs.size) {
-                if (logs.isNotEmpty()) {
-                    logScroll.animateScrollTo(logScroll.maxValue)
+        }
+    }
+}
+
+@Composable
+private fun LogTabPage(logs: List<com.yourstudy.fufu.demo.script.ScriptEngine.LogEntry>) {
+    val logScroll = rememberScrollState()
+    LaunchedEffect(logs.size) {
+        if (logs.isNotEmpty()) {
+            logScroll.animateScrollTo(logScroll.maxValue)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "执行日志",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "最近 ${logs.takeLast(200).size} 行",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp)),
+            color = Color(0xFF1E1E1E)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(logScroll)
+                    .padding(10.dp)
+            ) {
+                if (logs.isEmpty()) {
+                    Text(
+                        "（点击底部「运行脚本」开始）\n" +
+                            "缺授权会自动引导；报错会如实显示在这里。",
+                        color = Color(0xFF888888),
+                        fontSize = 13.sp
+                    )
+                } else {
+                    // 纯 ASCII 前缀 + 只渲染最近 200 行：emoji 前缀曾触发 Compose
+                    // 固有宽度测量在框架 Layout 的 span 转换崩溃
+                    Text(
+                        text = logs.takeLast(200).joinToString("\n") { log ->
+                            val prefix = when (log.type) {
+                                "OK" -> "[OK] "
+                                "WARN" -> "[WARN] "
+                                "ERROR" -> "[ERR] "
+                                "INFO" -> "[INFO] "
+                                else -> "[DBG] "
+                            }
+                            "$prefix ${log.message}"
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = Color(0xFFE0E0E0)
+                    )
                 }
             }
         }
@@ -488,7 +574,7 @@ private fun GuildGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
         )
         ConfigSwitchRow(
             label = "旅团服务区快速购买（按上次自选清单）",
-            subtitle = "消耗旅团树叶一键购买推荐商品，默认关",
+            subtitle = "消耗旅团树叶一键购买推荐商品",
             checked = cfg.doGuildServiceBuy,
             onCheckedChange = { onUpdate(cfg.copy(doGuildServiceBuy = it)) }
         )
@@ -542,7 +628,7 @@ private fun GuildGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
 @Composable
 private fun DailyGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) {
     val mark = { b: Boolean -> if (b) "✓" else "✗" }
-    val summary = "资源${mark(cfg.doResource)} · 摸鱼${mark(cfg.doMoyu)} · 强化${mark(cfg.doEquip)} · 放技${mark(cfg.doActiveSkillCast)} · 手册${mark(cfg.doHandbookClaim)} · 定时${mark(cfg.autoDaily)}"
+    val summary = "资源${mark(cfg.doResource)} · 强化${mark(cfg.doEquip)} · 放技${mark(cfg.doActiveSkillCast)} · 手册${mark(cfg.doHandbookClaim)} · 定时${mark(cfg.autoDaily)}"
 
     GroupedConfigCard(title = "日常组", summary = summary) {
         ConfigSwitchRow(
@@ -558,14 +644,9 @@ private fun DailyGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
         )
         ConfigSwitchRow(
             label = "仓鼠百货快速购买（按上次自选清单）",
-            subtitle = "不限金额直接一键购买自选商品，默认关",
+            subtitle = "不限金额直接一键购买自选商品",
             checked = cfg.doHamsterShop,
             onCheckedChange = { onUpdate(cfg.copy(doHamsterShop = it)) }
-        )
-        ConfigSwitchRow(
-            label = "摸鱼日常（撸芙芙×10）",
-            checked = cfg.doMoyu,
-            onCheckedChange = { onUpdate(cfg.copy(doMoyu = it)) }
         )
         ConfigSwitchRow(
             label = "装备强化（最左武器部位强化1次）",
@@ -574,13 +655,13 @@ private fun DailyGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
         )
         ConfigSwitchRow(
             label = "装备洗炼（最左武器洗炼1次并保留原有）",
-            subtitle = "不替换原属性词条，默认关",
+            subtitle = "不替换原属性词条",
             checked = cfg.doEquipRefine,
             onCheckedChange = { onUpdate(cfg.copy(doEquipRefine = it)) }
         )
         ConfigSwitchRow(
             label = "装备熔炼（低阶套装转化）",
-            subtitle = "按游戏内默认勾选品质点击转化，默认关",
+            subtitle = "按游戏内默认勾选品质点击转化",
             checked = cfg.doEquipMelt,
             onCheckedChange = { onUpdate(cfg.copy(doEquipMelt = it)) }
         )
@@ -642,13 +723,13 @@ private fun DailyGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
             onCheckedChange = { onUpdate(cfg.copy(doActiveSkillCast = it)) }
         )
         ConfigSwitchRow(
-            label = "升级技能·重置左上技能（破坏性，默认关）",
-            subtitle = "固定点击重置后回升（跨职业通用），弹窗警告可能升不到原等级",
+            label = "升级技能·重置左上技能",
+            subtitle = "固定点击重置后回升（跨职业通用）",
             checked = cfg.doSkillResetUpgrade,
             onCheckedChange = { onUpdate(cfg.copy(doSkillResetUpgrade = it)) }
         )
         ConfigSwitchRow(
-            label = "星途强化（稚星道途，默认关）",
+            label = "星途强化（稚星道途）",
             subtitle = "从左到右、从上到下依次最大升级 6 个星位直至按钮变灰，耗金币与星材",
             checked = cfg.doStarPathUpgrade,
             onCheckedChange = { onUpdate(cfg.copy(doStarPathUpgrade = it)) }
@@ -681,40 +762,35 @@ private fun OtherGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
 private fun GroupedConfigCard(
     title: String,
     summary: String,
-    initiallyExpanded: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(
+        Column(modifier = Modifier.padding(12.dp)) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = if (expanded) "▼ $title" else "▶ $title",
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = summary,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    content = content
-                )
-            }
+            HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = content
+            )
         }
     }
 }

@@ -51,7 +51,7 @@ import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runHamsterShop
 import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runHandbookDailyClaim
 import com.yourstudy.fufu.demo.script.tasks.BattleTasks.runDragonDaily
 import com.yourstudy.fufu.demo.script.tasks.BattleTasks.runDungeonDaily
-import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runResourceAndMoyu
+import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runResourceDaily
 import com.yourstudy.fufu.demo.script.tasks.GuildTasks.runGuildDailyGroup
 import com.yourstudy.fufu.demo.script.tasks.GuildTasks.runGuildHamsterBall
 import com.yourstudy.fufu.demo.script.tasks.GuildTasks.runGuildInvestigation
@@ -139,39 +139,12 @@ class B4TaskStructureTest {
     }
 
     @Test
-    fun seg6_pureMoyuMode_dismissesHelperWithoutCollectingOrBuying() {
+    fun seg6_resourceMode_collectsHelperAndBuys() {
+        val disabled = flatten(script { runResourceDaily(MuffinConfig(doResource = false)) })
+        assertTrue("关闭资源日常不应产生步骤", disabled.isEmpty())
+
         val built = script {
-            runResourceAndMoyu(MuffinConfig(doResource = false, doMoyu = true))
-        }
-        val flat = flatten(built)
-
-        val helperCheck = flat.filterIsInstance<IfExistsStep>()
-            .firstOrNull { it.templateName == "muffin/popup_helper.png" }
-        assertTrue("纯摸鱼进猫猫街仍需检测 popup_helper", helperCheck != null)
-
-        val helperInner = flattenSteps(helperCheck!!.inner.steps)
-        assertFalse(
-            "纯摸鱼禁止点击助手一键收取 (360, 1038)",
-            helperInner.any { it is TapStep && it.x == 360f && it.y == 1038f }
-        )
-        assertTrue(
-            "纯摸鱼仍须点击 (88, 1205) 关闭助手弹窗",
-            helperInner.any { it is TapStep && it.x == 88f && it.y == 1205f }
-        )
-
-        assertFalse(
-            "纯摸鱼不应点击全局一键收取或购买",
-            flat.any { it is TapStep && (it.x == 360f && (it.y == 1038f || it.y == 1052f)) }
-        )
-        val templates = referencedTemplates(flat)
-        assertFalse("纯摸鱼不应点击兑换卢恩", "muffin/icon_duihuan.png" in templates)
-        assertTrue("纯摸鱼应执行撸猫", "muffin/npc_moyu_cat.png" in templates)
-    }
-
-    @Test
-    fun seg6_resourceMode_collectsHelperAndBuysWithoutMoyu() {
-        val built = script {
-            runResourceAndMoyu(MuffinConfig(doResource = true, doMoyu = false))
+            runResourceDaily(MuffinConfig(doResource = true))
         }
         val flat = flatten(built)
         val helperCheck = flat.filterIsInstance<IfExistsStep>()
@@ -188,7 +161,7 @@ class B4TaskStructureTest {
         )
         val templates = referencedTemplates(flat)
         assertTrue("开启资源日常应点击兑换卢恩", "muffin/icon_duihuan.png" in templates)
-        assertFalse("关闭摸鱼时不应撸猫", "muffin/npc_moyu_cat.png" in templates)
+        assertFalse("已移除摸鱼日常，不应再引用 npc_moyu_cat.png", "muffin/npc_moyu_cat.png" in templates)
     }
 
     @Test
@@ -307,7 +280,6 @@ class B4TaskStructureTest {
                     doResource = true,
                     doCatOven = true,
                     doHamsterShop = true,
-                    doMoyu = true,
                     doEquip = true,
                     doEquipRefine = true,
                     doEquipMelt = true,
@@ -338,7 +310,6 @@ class B4TaskStructureTest {
         val idxGuildWish = full.indexOfFirst { it is IfExistsStep && it.templateName == "muffin/btn_wish_claim.png" }
         val idxGuildInvestigation = full.indexOfFirst { it is WaitForImageStep && it.templateName == "muffin/btn_investigation_start.png" }
         val idxHelper = full.indexOfFirst { it is IfExistsStep && it.templateName == "muffin/popup_helper.png" }
-        val idxMoyu = full.indexOfFirst { it is FindImageStep && it.action.templateName == "muffin/npc_moyu_cat.png" }
         val idxCatOven = full.indexOfFirst { it is FindImageStep && it.action.templateName == "muffin/tab_cat_oven.png" }
         val idxHamster = full.indexOfFirst { it is FindImageStep && it.action.templateName == "muffin/btn_hamster_onekey_buy.png" && full.indexOfFirst { s -> s is LogStep && s.message.startsWith("【仓鼠百货】") } < full.indexOf(it) }
         val idxEquip = full.indexOfFirst { it is FindTextClickStep && it.action.query == "强化" }
@@ -359,12 +330,12 @@ class B4TaskStructureTest {
         val order = listOf(
             idxLaunch, idxAntiDisturb, idxDragon, idxDungeon,
             idxGuildWater, idxGuildService, idxGuildQuests, idxGuildBall, idxGuildWish, idxGuildInvestigation,
-            idxHelper, idxMoyu, idxCatOven, idxHamster,
+            idxHelper, idxCatOven, idxHamster,
             idxEquip, idxEquipRefine, idxEquipMelt, idxPet, idxSkill, idxStarPath,
             idxMonthSignin, idxHandbook, idxActivityHub, idxStar, idxTreasure, idxPaperPlane,
             idxShout, idxRestore
         )
-        assertTrue("所有 28 段关键锚点均应按序存在于全流程", order.all { it >= 0 })
+        assertTrue("所有 27 段关键锚点均应按序存在于全流程", order.all { it >= 0 })
         assertEquals("各段组合顺序应严格按顺序递增（收尾重开接受邀请放在喊话后的最后一步）", order.sorted(), order)
     }
 
@@ -407,7 +378,7 @@ class B4TaskStructureTest {
 
         val disabled = flatten(script { runActivityHubClaims(MuffinConfig(doMonthCard = false, doFreeGift = false)) })
         assertTrue("双关时活动中心任务应为空步骤", disabled.isEmpty())
-        assertTrue(MuffinConfig().doMonthCard)
+        assertFalse("月月卡每日领取默认关闭", MuffinConfig().doMonthCard)
         assertTrue(MuffinConfig().doFreeGift)
     }
 
@@ -474,7 +445,7 @@ class B4TaskStructureTest {
 
         val disabled = flatten(script { runSkillResetUpgrade(MuffinConfig(doSkillResetUpgrade = false)) })
         assertTrue("关闭时升级技能应为空步骤", disabled.isEmpty())
-        assertFalse("技能重置为破坏性动作，默认必须关", MuffinConfig().doSkillResetUpgrade)
+        assertTrue("升级技能默认开启", MuffinConfig().doSkillResetUpgrade)
     }
 
     @Test
@@ -575,7 +546,7 @@ class B4TaskStructureTest {
         )
 
         // 资源段入口收敛（旧盲点页签在无底栏页面整段跳过 → 改页锚逐级收敛）
-        val resource = flatten(script { runResourceAndMoyu(MuffinConfig(doResource = true, doMoyu = true)) })
+        val resource = flatten(script { runResourceDaily(MuffinConfig(doResource = true)) })
         assertTrue("资源段入口应有营地页收敛门控", ifThresholds(resource, "muffin/icon_camp_treasure.png").isNotEmpty())
         assertTrue("资源段入口应有主城确认门控", ifThresholds(resource, "muffin/tab_adventure.png").isNotEmpty())
         assertTrue("资源段应点麦乐兽页签 (561,1200)", resource.filterIsInstance<TapStep>().any { it.x == 561f && it.y == 1200f })
@@ -654,7 +625,10 @@ class B4TaskStructureTest {
     @Test
     fun muffinConfig_b4DefaultsAndSanitizeBounds() {
         val def = MuffinConfig()
-        assertTrue(def.autoHosting)
+        assertFalse("打工组托管默认关闭", def.autoHosting)
+        assertFalse("打工组喊话默认关闭", def.doShout)
+        assertFalse("定时自动跑默认关闭", def.autoDaily)
+        assertTrue("收尾重开接受邀请固定默认开", def.restoreAcceptInvite)
         assertEquals(1, def.shoutRepeatCount)
         assertEquals(1800, def.shoutIntervalSec)
         assertEquals("", def.shoutPrefix)
@@ -800,9 +774,9 @@ class B4TaskStructureTest {
         val def = MuffinConfig()
         assertTrue("默认应开启收尾重开接受邀请", def.restoreAcceptInvite)
         assertTrue("默认应开启猫猫烤箱", def.doCatOven)
-        assertFalse("仓鼠百货默认关闭", def.doHamsterShop)
-        assertFalse("装备洗炼默认关闭", def.doEquipRefine)
-        assertFalse("装备熔炼默认关闭", def.doEquipMelt)
+        assertTrue("仓鼠百货默认开启", def.doHamsterShop)
+        assertTrue("装备洗炼默认开启", def.doEquipRefine)
+        assertTrue("装备熔炼默认开启", def.doEquipMelt)
 
         val restoreSteps = flatten(script { runRestoreWorkMode(MuffinConfig(restoreAcceptInvite = true, autoHosting = true)) })
         val restoreTemplates = referencedTemplates(restoreSteps)
@@ -886,7 +860,7 @@ class B4TaskStructureTest {
     @Test
     fun guildGroupModules_gateAndUseSafeMeasuredTargets() {
         val def = MuffinConfig()
-        assertFalse("旅团服务区默认关闭", def.doGuildServiceBuy)
+        assertTrue("旅团服务区默认开启", def.doGuildServiceBuy)
         assertTrue("旅团任务默认开启", def.doGuildQuests)
         assertTrue("仓鼠球默认开启推球", def.doGuildHamsterBall)
         assertEquals("仓鼠球礼包星钻阈值默认 0", 0, def.hamsterBallMaxDiamonds)
@@ -1051,7 +1025,7 @@ class B4TaskStructureTest {
 
     @Test
     fun starPathUpgrade_gatesOnConfigAndColorGate() {
-        assertFalse("星途强化消耗金币与星材，默认应关闭", MuffinConfig().doStarPathUpgrade)
+        assertTrue("星途强化默认开启", MuffinConfig().doStarPathUpgrade)
         val disabled = flatten(script { runStarPathUpgrade(MuffinConfig(doStarPathUpgrade = false)) })
         assertTrue("关闭星途强化不应产生任何步骤", disabled.isEmpty())
 

@@ -8,12 +8,11 @@ import com.yourstudy.fufu.demo.script.tasks.TaskNav.tabAdventureRoi
 import com.yourstudy.fufu.demo.script.tasks.TaskNav.withTownEntry
 
 /**
- * 城内日常任务：回主界面、猫猫街资源/摸鱼、猫猫烤箱、仓鼠百货、装备强化/洗炼/熔炼、冒险手册（Seg5-7 + 2026-12-12 补全）。
+ * 城内日常任务：回主界面、猫猫街资源、猫猫烤箱、仓鼠百货、装备强化/洗炼/熔炼、冒险手册（Seg5-7 + 2026-12-12 补全）。
  */
 object DailyTasks {
 
     private val ovenActionTextRoi = RelativeRect.fromBase720(250, 995, 220, 65)
-    private val moyuCatRoi = RelativeRect.fromBase720(200, 100, 420, 360)
     private val equipActionTextRoi = RelativeRect.fromBase720(240, 820, 240, 210)
     private val equipRefineBtnRoi = RelativeRect.fromBase720(220, 940, 280, 100)
     private val equipMeltHeaderRoi = RelativeRect.fromBase720(220, 230, 280, 90)
@@ -75,73 +74,43 @@ object DailyTasks {
     }
 
     /**
-     * 段6：资源 + 摸鱼（麦乐兽 → 猫机浮钮 (35,283) → 猫猫街）。
-     * - 仅开摸鱼(!doResource && doMoyu)时，只用 tap(88,1205) 关闭弹窗，绝不点击 (360,1038) 误收资源；
-     * - 兑换购买弹窗底部的「一键购买」金额动态变化，点击固定中心 (360,1052)，不匹配数字。
+     * 段6：资源日常（麦乐兽 → 猫机浮钮 (35,283) → 猫猫街 → 麦芬助手一键收取 → 兑换卢恩固定位一键购买）。
+     * 兑换购买弹窗底部的「一键购买」金额动态变化，点击固定中心 (360,1052)，不匹配数字。
      */
-    fun ScriptBuilder.runResourceAndMoyu(cfg: MuffinConfig) {
-        if (!cfg.doResource && !cfg.doMoyu) return
+    fun ScriptBuilder.runResourceDaily(cfg: MuffinConfig) {
+        if (!cfg.doResource) return
 
-        if (cfg.doResource) {
-            log("【资源日常】猫猫街 → 麦芬助手一键收取 → 兑换卢恩固定位一键购买")
-        } else {
-            log("【摸鱼导航】前往猫猫街（未开资源日常，跳过助手收取与购买）")
-        }
+        log("【资源日常】猫猫街 → 麦芬助手一键收取 → 兑换卢恩固定位一键购买")
         launchApp("com.xd.cfbmf")
         sleep(1500)
 
-        enterCatStreetFromTown("资源与摸鱼") {
+        enterCatStreetFromTown("资源日常") {
             ifExists("muffin/popup_helper.png") {
-                if (cfg.doResource) {
-                    tap(360, 1038)
-                    log("麦芬助手一键收取")
-                    sleep(2500)
-                    tap(360, 1150) // 空白关"获得奖励"
-                    sleep(1000)
-                    tap(360, 1150)
-                    sleep(800)
-                } else {
-                    log("纯摸鱼模式：跳过麦芬助手一键收取，直接关闭弹窗")
-                }
+                tap(360, 1038)
+                log("麦芬助手一键收取")
+                sleep(2500)
+                tap(360, 1150) // 空白关"获得奖励"
+                sleep(1000)
+                tap(360, 1150)
+                sleep(800)
                 ifExists("muffin/popup_helper.png", threshold = 0.80) {
                     tap(88, 1205)      // 关助手 → 猫猫街
                     sleep(1200)
                 }
             }
 
-            if (cfg.doResource) {
-                waitForImage("muffin/icon_duihuan.png", timeoutMs = 4_000, threshold = 0.8, intervalMs = 600)
-                ifExists("muffin/icon_duihuan.png", threshold = 0.8) {
-                    findImage("muffin/icon_duihuan.png", threshold = 0.8).click()
-                    log("点兑换卢恩 → 资源购买页")
-                    sleep(2000)
-                    // 底部一键购买按钮金额会随勾选动态变化，固定点按按钮几何中心 (360,1052)
-                    tap(360, 1052)
-                    sleep(2500)
-                    tap(360, 1150)     // 空白关结果
-                    sleep(1000)
-                    ifTextExists("一键购买") {
-                        tap(88, 1205)  // 若购买页仍在场再点返回，防空白关闭已回猫猫街时误退到宠物页
-                        sleep(1200)
-                    }
-                }
-            }
-
-            if (cfg.doMoyu) {
-                ifExists("muffin/page_pet.png") {
-                    tap(35, 283)
-                    sleep(1800)
-                    ifExists("muffin/popup_helper.png") {
-                        tap(88, 1205)
-                        sleep(1200)
-                    }
-                }
-                log("【摸鱼日常】撸芙芙（0/150 好感度）")
-                loop(10) {
-                    ifExists("muffin/npc_moyu_cat.png", threshold = 0.72, roi = moyuCatRoi) {
-                        findImage("muffin/npc_moyu_cat.png", threshold = 0.72, roi = moyuCatRoi).click()
-                        log("摸鱼一次")
-                    }
+            waitForImage("muffin/icon_duihuan.png", timeoutMs = 4_000, threshold = 0.8, intervalMs = 600)
+            ifExists("muffin/icon_duihuan.png", threshold = 0.8) {
+                findImage("muffin/icon_duihuan.png", threshold = 0.8).click()
+                log("点兑换卢恩 → 资源购买页")
+                sleep(2000)
+                // 底部一键购买按钮金额会随勾选动态变化，固定点按按钮几何中心 (360,1052)
+                tap(360, 1052)
+                sleep(2500)
+                tap(360, 1150)     // 空白关结果
+                sleep(1000)
+                ifTextExists("一键购买") {
+                    tap(88, 1205)  // 若购买页仍在场再点返回，防空白关闭已回猫猫街时误退到宠物页
                     sleep(1200)
                 }
             }
@@ -257,7 +226,7 @@ object DailyTasks {
     }
 
     /**
-     * 装备洗炼（最左上方武器洗炼 1 次并保留原属性，默认关）：
+     * 装备洗炼（最左上方武器洗炼 1 次并保留原属性）：
      * 行囊 → 武器格 (145,179) → 「洗炼」页签 (440,1072) → 点洗炼 (359,992) → 等待并点击「保留原有」。
      */
     fun ScriptBuilder.runEquipRefine(cfg: MuffinConfig) {
@@ -289,7 +258,7 @@ object DailyTasks {
     }
 
     /**
-     * 装备熔炼（低阶套装转化，默认关）：
+     * 装备熔炼（低阶套装转化）：
      * 行囊 → 点击 `btn_ronglian` → 以 `panel_equip_melt` 模板确认弹窗 →
      * 点击 `btn_equip_melt_convert`（OCR「转化」兜底）→ 关奖励与熔炼弹窗回主城。
      */

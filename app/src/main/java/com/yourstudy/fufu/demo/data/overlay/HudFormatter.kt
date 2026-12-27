@@ -48,7 +48,6 @@ object HudFormatter {
         "洗炼" in message -> "装备洗炼"
         "猫猫烤箱" in message || "猫包" in message -> "猫猫烤箱"
         "仓鼠百货" in message -> "仓鼠百货"
-        "摸鱼" in message -> "摸鱼奖励"
         "资源" in message || "麦芬助手" in message -> "资源领取"
         "体力" in message -> "秘境体力"
         "秘境" in message -> "秘境之间"

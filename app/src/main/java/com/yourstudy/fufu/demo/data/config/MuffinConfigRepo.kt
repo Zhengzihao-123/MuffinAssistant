@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.map
  * 麦芬日常配置（DataStore 持久化，重启保留；B4 分组整理）
  */
 data class MuffinConfig(
-    // 打工组
-    val autoHosting: Boolean = true,            // 日常完成后开启系统托管（启动时会先确保退出托管）
-    val restoreAcceptInvite: Boolean = true,    // 收尾自动重开「接受邀请」，恢复打工状态
-    val doShout: Boolean = true,                // 收尾世界喊话开关
+    // 打工组（除固定收尾重开接受邀请外默认关）
+    val autoHosting: Boolean = false,           // 日常完成后开启系统托管（启动时会先确保退出托管）
+    val restoreAcceptInvite: Boolean = true,    // 收尾自动重开「接受邀请」，恢复打工状态（固定开）
+    val doShout: Boolean = false,               // 收尾世界喊话开关
     val shoutRepeatCount: Int = 1,              // 喊话重复次数 1-20
     val shoutIntervalSec: Int = 1800,           // 多次喊话间隔（秒，1-86400；建议 >=1800）
     val shoutPrefix: String = "",               // 可选喊话前缀（拼接在正文前）
@@ -32,14 +32,13 @@ data class MuffinConfig(
     // 日常组
     val doResource: Boolean = true,
     val doCatOven: Boolean = true,              // 猫猫烤箱（每日烘焙1次猫包，耗果木不耗星钻）
-    val doHamsterShop: Boolean = false,         // 仓鼠百货快速购买（按玩家先前自选清单一键购买，默认关）
-    val doMoyu: Boolean = true,
+    val doHamsterShop: Boolean = true,          // 仓鼠百货快速购买（按玩家先前自选清单一键购买）
     val doEquip: Boolean = true,
-    val doEquipRefine: Boolean = false,         // 装备洗炼（最左武器洗炼1次并保留原有，默认关）
-    val doEquipMelt: Boolean = false,           // 装备熔炼（低阶套装转化，默认关）
+    val doEquipRefine: Boolean = true,          // 装备洗炼（最左武器洗炼1次并保留原有）
+    val doEquipMelt: Boolean = true,            // 装备熔炼（低阶套装转化）
     val doGuildWatering: Boolean = true,        // B6：旅团浇水（每日免费1次 + 可选付费）
     val guildWaterPaidCount: Int = 0,           // B6：付费浇水次数 0-4（免费次数不计在内）
-    val doGuildServiceBuy: Boolean = false,     // 旅团服务区快速购买（按上次自选清单，花旅团树叶，默认关）
+    val doGuildServiceBuy: Boolean = true,      // 旅团服务区快速购买（按上次自选清单，花旅团树叶）
     val doGuildQuests: Boolean = true,          // 旅团任务与成就领取
     val doGuildHamsterBall: Boolean = true,     // 旅团仓鼠球计划（每日免费推球）
     val hamsterBallMaxDiamonds: Int = 0,        // 仓鼠球顶部礼包购买星钻阈值（<=此值才买，0=仅免费）
@@ -52,13 +51,13 @@ data class MuffinConfig(
     val doHandbookWeekly: Boolean = true,       // 冒险手册每周任务领取
     val doTreasureLake: Boolean = true,         // B6：宝藏湖收物进度领取 + 充磁收集
     val doPaperPlane: Boolean = true,           // B6：纸翼大作战积分里程碑一键领取
-    val doMonthCard: Boolean = true,            // B6：月月卡每日领取（未激活自动跳过，绝不购买）
+    val doMonthCard: Boolean = false,           // B6：月月卡每日领取（未激活自动跳过，默认关）
     val doFreeGift: Boolean = true,             // B6：活动中心免费礼包（免费星钻）
     val doStarCompanion: Boolean = true,        // B6：星辰同行免费轨一键领取（绝不点付费解锁）
     val doPetEnhance: Boolean = true,           // B6：麦乐兽强化（左宠固定点按，升1级×2，耗金币材料）
     val doActiveSkillCast: Boolean = true,      // 主动释放技能（切手动→等20s→连点技能10s→切回自动）
-    val doSkillResetUpgrade: Boolean = false,   // B6：升级技能（重置无畏再回升，破坏性动作，默认关）
-    val doStarPathUpgrade: Boolean = false,     // 星途强化（稚星道途6星位依次最大升级，耗金币星材，默认关）
+    val doSkillResetUpgrade: Boolean = true,    // B6：升级技能（固定点击重置左上技能再回升）
+    val doStarPathUpgrade: Boolean = true,      // 星途强化（稚星道途6星位依次最大升级，耗金币星材）
     val autoDaily: Boolean = false,             // D5：每天 05:30 自动跑
     // 其他组
     val enableDetailedLog: Boolean = true,      // B4：控制 DEBUG 详细日志展示与保留
@@ -97,7 +96,6 @@ class MuffinConfigRepo(private val context: Context) {
         val res = booleanPreferencesKey("do_resource")
         val doCatOven = booleanPreferencesKey("do_cat_oven")
         val doHamsterShop = booleanPreferencesKey("do_hamster_shop")
-        val moyu = booleanPreferencesKey("do_moyu")
         val equip = booleanPreferencesKey("do_equip")
         val doEquipRefine = booleanPreferencesKey("do_equip_refine")
         val doEquipMelt = booleanPreferencesKey("do_equip_melt")
@@ -135,9 +133,9 @@ class MuffinConfigRepo(private val context: Context) {
     val flow: Flow<MuffinConfig> = context.dataStore.data.map { p ->
         MuffinConfig.sanitize(
             MuffinConfig(
-                autoHosting = p[K.autoHosting] ?: true,
+                autoHosting = p[K.autoHosting] ?: false,
                 restoreAcceptInvite = p[K.restoreAcceptInvite] ?: true,
-                doShout = p[K.shout] ?: true,
+                doShout = p[K.shout] ?: false,
                 shoutRepeatCount = p[K.shoutRepeatCount] ?: 1,
                 shoutIntervalSec = p[K.shoutIntervalSec] ?: 1800,
                 shoutPrefix = p[K.shoutPrefix] ?: "",
@@ -151,14 +149,13 @@ class MuffinConfigRepo(private val context: Context) {
                 mijingStaminaBuyCount = p[K.mijingStamina] ?: 0,
                 doResource = p[K.res] ?: true,
                 doCatOven = p[K.doCatOven] ?: true,
-                doHamsterShop = p[K.doHamsterShop] ?: false,
-                doMoyu = p[K.moyu] ?: true,
+                doHamsterShop = p[K.doHamsterShop] ?: true,
                 doEquip = p[K.equip] ?: true,
-                doEquipRefine = p[K.doEquipRefine] ?: false,
-                doEquipMelt = p[K.doEquipMelt] ?: false,
+                doEquipRefine = p[K.doEquipRefine] ?: true,
+                doEquipMelt = p[K.doEquipMelt] ?: true,
                 doGuildWatering = p[K.doGuildWatering] ?: true,
                 guildWaterPaidCount = p[K.guildWaterPaidCount] ?: 0,
-                doGuildServiceBuy = p[K.doGuildServiceBuy] ?: false,
+                doGuildServiceBuy = p[K.doGuildServiceBuy] ?: true,
                 doGuildQuests = p[K.doGuildQuests] ?: true,
                 doGuildHamsterBall = p[K.doGuildHamsterBall] ?: true,
                 hamsterBallMaxDiamonds = p[K.hamsterBallMaxDiamonds] ?: 0,
@@ -171,13 +168,13 @@ class MuffinConfigRepo(private val context: Context) {
                 doHandbookWeekly = p[K.doHandbookWeekly] ?: true,
                 doTreasureLake = p[K.doTreasureLake] ?: true,
                 doPaperPlane = p[K.doPaperPlane] ?: true,
-                doMonthCard = p[K.doMonthCard] ?: true,
+                doMonthCard = p[K.doMonthCard] ?: false,
                 doFreeGift = p[K.doFreeGift] ?: true,
                 doStarCompanion = p[K.doStarCompanion] ?: true,
                 doPetEnhance = p[K.doPetEnhance] ?: true,
                 doActiveSkillCast = p[K.doActiveSkillCast] ?: true,
-                doSkillResetUpgrade = p[K.doSkillResetUpgrade] ?: false,
-                doStarPathUpgrade = p[K.doStarPathUpgrade] ?: false,
+                doSkillResetUpgrade = p[K.doSkillResetUpgrade] ?: true,
+                doStarPathUpgrade = p[K.doStarPathUpgrade] ?: true,
                 autoDaily = p[K.auto] ?: false,
                 enableDetailedLog = p[K.enableDetailedLog] ?: true,
             )
@@ -199,7 +196,6 @@ class MuffinConfigRepo(private val context: Context) {
             p[K.res] = safe.doResource
             p[K.doCatOven] = safe.doCatOven
             p[K.doHamsterShop] = safe.doHamsterShop
-            p[K.moyu] = safe.doMoyu
             p[K.equip] = safe.doEquip
             p[K.doEquipRefine] = safe.doEquipRefine
             p[K.doEquipMelt] = safe.doEquipMelt
