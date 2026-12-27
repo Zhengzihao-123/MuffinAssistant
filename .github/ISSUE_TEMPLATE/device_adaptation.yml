@@ -1,0 +1,47 @@
+name: 设备与分辨率适配样本
+description: 提交手机真机或其他模拟器/分辨率的运行情况，帮助推进多分辨率适配
+title: "[适配] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        目前项目仅在 **MuMu 12（Android 12，720×1280，320 DPI）** 完成验证。
+        欢迎提交你的设备信息与偏移现象（**请务必先打码截图里的昵称与 UID**）！
+  - type: input
+    id: model
+    attributes:
+      label: 机型 / 模拟器名称
+      placeholder: 例如：小米 14 / 雷电 9 / 蓝叠 5
+    validations:
+      required: true
+  - type: input
+    id: os_res
+    attributes:
+      label: Android 版本 / 屏幕分辨率 / DPI
+      placeholder: 例如：Android 14 / 1080×2400 / 440 DPI
+    validations:
+      required: true
+  - type: dropdown
+    id: notch
+    attributes:
+      label: 屏幕形态
+      options:
+        - 标准 9:16 竖屏（无挖孔/刘海）
+        - 全面屏（19.5:9 / 20:9 等，有挖孔或刘海）
+        - 折叠屏 / 平板
+        - 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 哪些页面正常 / 哪些页面偏移或识别失败？
+      placeholder: 例如：主城与恶龙可识别，底部页签点击偏下约 40px……
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 脱敏截图或补充说明（可选）
+      placeholder: 可直接把打码后的主城 / 异常界面截图拖进这里

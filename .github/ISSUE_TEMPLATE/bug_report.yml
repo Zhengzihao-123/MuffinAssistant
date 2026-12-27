@@ -1,0 +1,69 @@
+name: Bug 反馈（识别失败 / 流程卡住）
+description: 反馈脚本卡住、误点、崩溃或识别异常（请附上环境信息与日志）
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请**遮挡或裁剪**截图中的个人昵称、UID 等隐私信息，不要粘贴任何账号密码。
+  - type: dropdown
+    id: env
+    attributes:
+      label: 运行环境
+      options:
+        - MuMu 模拟器 12（720×1280 / 320 DPI）
+        - 其他模拟器
+        - Android 手机 / 平板真机
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      placeholder: 例如：v2.0.0
+    validations:
+      required: true
+  - type: input
+    id: device_detail
+    attributes:
+      label: Android 版本 / 分辨率 / DPI
+      placeholder: 例如：Android 12 / 720×1280 / 320 DPI
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 出现问题的板块
+      options:
+        - 启动校准 / 回主城
+        - 打工模式（邀请 / 喊话 / 点赞 / 退房）
+        - 战斗组（恶龙 / 秘境）
+        - 旅团组
+        - 日常组 / 活动领取
+        - 悬浮窗 / 界面 / 安装更新
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题现象与复现步骤
+      placeholder: 执行到哪一步出现问题？期望行为与实际行为分别是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（可选）
+      description: 可粘贴应用「日志」页最后 20~50 行，或 `adb logcat -d -s ScriptEngine:I AutoInputService:I` 输出
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 已确认「无障碍服务」与「投屏权限」均处于开启状态
+          required: false
+        - label: 附带的截图/日志已移除昵称、UID 等隐私信息
+          required: true
