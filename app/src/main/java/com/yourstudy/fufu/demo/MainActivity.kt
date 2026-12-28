@@ -954,6 +954,18 @@ private fun DailyGroupCard(cfg: MuffinConfig, onUpdate: (MuffinConfig) -> Unit) 
             onCheckedChange = { onUpdate(cfg.copy(doPaperPlane = it)) }
         )
         ConfigSwitchRow(
+            label = "拾光奇旅（营地限时·免费轨）",
+            subtitle = "营地识别到入口才进入，领右上经验红点与左侧一键领取，绝不点激活",
+            checked = cfg.doShiGuangQiLv,
+            onCheckedChange = { onUpdate(cfg.copy(doShiGuangQiLv = it)) }
+        )
+        ConfigSwitchRow(
+            label = "战队经理（麦乐兽限时活动）",
+            subtitle = "自动匹配至每日 5 档全绿勾，命中结算提前返回，最后领上方总分奖励",
+            checked = cfg.doTeamManager,
+            onCheckedChange = { onUpdate(cfg.copy(doTeamManager = it)) }
+        )
+        ConfigSwitchRow(
             label = "月月卡每日领取（未激活跳过）",
             checked = cfg.doMonthCard,
             onCheckedChange = { onUpdate(cfg.copy(doMonthCard = it)) }

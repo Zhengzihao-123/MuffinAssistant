@@ -192,6 +192,33 @@ object TaskNav {
                     log("$caller：OCR 检测到副本战斗「队伍」按钮（兼容梦魇等暗背景） → 展开队面板直接退队")
                     leaveBattleViaTeamPanel(caller)
                 }
+                // 未知暗遮罩弹窗兜底（如换号触发的「旅程冲刺开启」等未收录弹窗）：
+                // 暗遮罩下灰度 tab_adventure 仍达 0.99+ 会拦住末尾 [29/29] 非主城兜底，但暖白底色 TOWN_TAB_CREAM 必为 0 命中。
+                // 仅在无确定钮/无离队钮/无返回钮/无队伍旗标/无组队气泡时点击弹窗外缘暗区安全关窗（避开顶栏立绘与底部页签）。
+                ifColorNotExists(TOWN_TAB_CREAM, tolerance = 28, roi = tabAdventureRoi) {
+                    ifNotExists("muffin/btn_queding.png", threshold = 0.85, roi = confirmWideRoi) {
+                        ifNotExists("muffin/btn_likai_duiwu.png", threshold = 0.80) {
+                            ifNotExists("muffin/btn_back_universal.png", threshold = 0.90, roi = backBtnRoi) {
+                                ifNotExists("muffin/btn_battle_team.png", threshold = 0.78, roi = battleTeamRoi) {
+                                    ifNotExists("muffin/icon_team_bubble_universal.png", threshold = 0.85, roi = teamBubbleRoi) {
+                                        tap(690, 600)
+                                        log("$caller：未知暗遮罩弹窗兜底 → 点击右侧外缘暗区 (690, 600)")
+                                        sleep(600)
+                                        ifColorNotExists(TOWN_TAB_CREAM, tolerance = 28, roi = tabAdventureRoi) {
+                                            ifNotExists("muffin/btn_queding.png", threshold = 0.85, roi = confirmWideRoi) {
+                                                ifNotExists("muffin/btn_back_universal.png", threshold = 0.90, roi = backBtnRoi) {
+                                                    tap(360, 1100)
+                                                    log("$caller：未知暗遮罩弹窗兜底 → 点击下方外缘暗区 (360, 1100)")
+                                                    sleep(800)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         // 非左下角「← 返回」关闭方式的弹窗/底栏页签页

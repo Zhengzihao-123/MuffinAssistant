@@ -66,6 +66,8 @@ data class MuffinConfig(
     val doHandbookWeekly: Boolean = true,       // 冒险手册每周任务领取
     val doTreasureLake: Boolean = true,         // B6：宝藏湖收物进度领取 + 充磁收集
     val doPaperPlane: Boolean = true,           // B6：纸翼大作战积分里程碑一键领取
+    val doShiGuangQiLv: Boolean = true,         // 营地拾光奇旅（基础日程免费轨 + 右上经验红点领取）
+    val doTeamManager: Boolean = true,          // 主城麦乐兽战队经理（自动匹配→提前跳过结算→领每日与总分奖励）
     val doMonthCard: Boolean = false,           // B6：月月卡每日领取（未激活自动跳过，默认关）
     val doFreeGift: Boolean = true,             // B6：活动中心免费礼包（免费星钻）
     val doStarCompanion: Boolean = true,        // B6：星辰同行免费轨一键领取（绝不点付费解锁）
@@ -152,6 +154,8 @@ class MuffinConfigRepo(private val context: Context) {
         val doHandbookWeekly = booleanPreferencesKey("do_handbook_weekly")
         val doTreasureLake = booleanPreferencesKey("do_treasure_lake")
         val doPaperPlane = booleanPreferencesKey("do_paper_plane")
+        val doShiGuangQiLv = booleanPreferencesKey("do_shiguang_qilv")
+        val doTeamManager = booleanPreferencesKey("do_team_manager")
         val doMonthCard = booleanPreferencesKey("do_month_card")
         val doFreeGift = booleanPreferencesKey("do_free_gift")
         val doStarCompanion = booleanPreferencesKey("do_star_companion")
@@ -236,6 +240,8 @@ class MuffinConfigRepo(private val context: Context) {
                 doHandbookWeekly = p[K.doHandbookWeekly] ?: true,
                 doTreasureLake = p[K.doTreasureLake] ?: true,
                 doPaperPlane = p[K.doPaperPlane] ?: true,
+                doShiGuangQiLv = p[K.doShiGuangQiLv] ?: true,
+                doTeamManager = p[K.doTeamManager] ?: true,
                 doMonthCard = p[K.doMonthCard] ?: false,
                 doFreeGift = p[K.doFreeGift] ?: true,
                 doStarCompanion = p[K.doStarCompanion] ?: true,
@@ -286,6 +292,8 @@ class MuffinConfigRepo(private val context: Context) {
             p[K.doHandbookWeekly] = safe.doHandbookWeekly
             p[K.doTreasureLake] = safe.doTreasureLake
             p[K.doPaperPlane] = safe.doPaperPlane
+            p[K.doShiGuangQiLv] = safe.doShiGuangQiLv
+            p[K.doTeamManager] = safe.doTeamManager
             p[K.doMonthCard] = safe.doMonthCard
             p[K.doFreeGift] = safe.doFreeGift
             p[K.doStarCompanion] = safe.doStarCompanion

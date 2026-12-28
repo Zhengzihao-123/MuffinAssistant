@@ -396,7 +396,7 @@ class ScriptBuilder {
         steps.add(IfFractionBelowStep(roi, keyword, minScore, inner))
     }
 
-    /** 若区域内存在指定颜色像素（按欧氏 RGB 容差）则执行内部步骤 */
+    /** 若区域内存在指定颜色像素（按 Manhattan RGB 容差，step=8）则执行内部步骤 */
     fun ifColorExists(
         color: Int,
         tolerance: Int = 35,
@@ -404,7 +404,77 @@ class ScriptBuilder {
         block: ScriptBuilder.() -> Unit
     ) {
         val inner = ScriptBuilder().apply(block).build()
-        steps.add(IfColorExistsStep(color, tolerance, roi, inner))
+        steps.add(IfColorExistsStep(color, tolerance, roi, inner, negate = false))
+    }
+
+    /** 若区域内不存在指定颜色像素（按 Manhattan RGB 容差，step=8）则执行内部步骤（例如暗遮罩下亮色底栏消失） */
+    fun ifColorNotExists(
+        color: Int,
+        tolerance: Int = 35,
+        roi: RelativeRect? = null,
+        block: ScriptBuilder.() -> Unit
+    ) {
+        val inner = ScriptBuilder().apply(block).build()
+        steps.add(IfColorExistsStep(color, tolerance, roi, inner, negate = true))
+    }
+
+    /** 单帧检查多组颜色条件；只要存在任意一组缺失对应颜色则执行内部步骤 */
+    fun ifAnyColorMissing(
+        checks: List<ColorCheck>,
+        block: ScriptBuilder.() -> Unit
+    ) {
+        val inner = ScriptBuilder().apply(block).build()
+        steps.add(IfAnyColorMissingStep(checks, inner))
+    }
+
+    /** 轮询直到模板出现（每轮未命中时执行 [onPoll]，命中即刻返回） */
+    fun waitForImageWithPoll(
+        templateName: String,
+        timeoutMs: Long = 300_000L,
+        intervalMs: Long = 4_000L,
+        threshold: Double = 0.85,
+        roi: RelativeRect? = null,
+        required: Boolean = false,
+        onPoll: ScriptBuilder.() -> Unit
+    ) {
+        val inner = ScriptBuilder().apply(onPoll).build()
+        steps.add(
+            WaitForImagePollStep(
+                templateName = templateName,
+                timeoutMs = timeoutMs,
+                intervalMs = intervalMs,
+                threshold = threshold,
+                roi = roi,
+                negate = false,
+                required = required,
+                onPoll = inner
+            )
+        )
+    }
+
+    /** 轮询直到模板消失（每轮仍命中时执行 [onPoll]，消失即刻返回） */
+    fun waitUntilImageGoneWithPoll(
+        templateName: String,
+        timeoutMs: Long = 120_000L,
+        intervalMs: Long = 2_000L,
+        threshold: Double = 0.85,
+        roi: RelativeRect? = null,
+        required: Boolean = false,
+        onPoll: ScriptBuilder.() -> Unit
+    ) {
+        val inner = ScriptBuilder().apply(onPoll).build()
+        steps.add(
+            WaitForImagePollStep(
+                templateName = templateName,
+                timeoutMs = timeoutMs,
+                intervalMs = intervalMs,
+                threshold = threshold,
+                roi = roi,
+                negate = true,
+                required = required,
+                onPoll = inner
+            )
+        )
     }
 
     /** 截取当前帧 ROI 区域并持久保存为可复用局部模板（如记录玩家上次许愿的道具图标） */
@@ -611,11 +681,31 @@ data class IfFractionBelowStep(
     val minScore: Float = 0f,
     val inner: Script
 ) : Step()
+data class ColorCheck(
+    val color: Int,
+    val tolerance: Int = 25,
+    val roi: RelativeRect
+)
+data class IfAnyColorMissingStep(
+    val checks: List<ColorCheck>,
+    val inner: Script
+) : Step()
+data class WaitForImagePollStep(
+    val templateName: String,
+    val timeoutMs: Long = 300_000L,
+    val intervalMs: Long = 4_000L,
+    val threshold: Double = 0.85,
+    val roi: RelativeRect? = null,
+    val negate: Boolean = false,
+    val required: Boolean = false,
+    val onPoll: Script
+) : Step()
 data class IfColorExistsStep(
     val color: Int,
     val tolerance: Int = 35,
     val roi: RelativeRect? = null,
-    val inner: Script
+    val inner: Script,
+    val negate: Boolean = false
 ) : Step()
 data class SaveTemplateCropStep(
     val key: String,

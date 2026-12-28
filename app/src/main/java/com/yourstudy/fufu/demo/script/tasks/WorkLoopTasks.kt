@@ -85,7 +85,9 @@ object WorkLoopTasks {
             cfg.doSkillResetUpgrade ||
             cfg.doStarPathUpgrade ||
             cfg.doTreasureLake ||
-            cfg.doPaperPlane
+            cfg.doPaperPlane ||
+            cfg.doShiGuangQiLv ||
+            cfg.doTeamManager
 
     fun shouldEnterWorkLoop(cfg: MuffinConfig): Boolean =
         cfg.autoAcceptInvite || cfg.doEndBattleShout || cfg.continueWorkAfterDaily || cfg.doEnterDungeonShout

@@ -9,6 +9,7 @@ import com.yourstudy.fufu.demo.script.FindImageStep
 import com.yourstudy.fufu.demo.script.FindTargetStep
 import com.yourstudy.fufu.demo.script.FindTextClickStep
 import com.yourstudy.fufu.demo.script.FrameSnapshotStep
+import com.yourstudy.fufu.demo.script.IfAnyColorMissingStep
 import com.yourstudy.fufu.demo.script.IfColorExistsStep
 import com.yourstudy.fufu.demo.script.IfExistsStep
 import com.yourstudy.fufu.demo.script.IfNotExistsStep
@@ -35,6 +36,7 @@ import com.yourstudy.fufu.demo.script.TapStep
 import com.yourstudy.fufu.demo.script.OcrSnapshotStep
 import com.yourstudy.fufu.demo.script.RepeatUntilTextStep
 import com.yourstudy.fufu.demo.script.UntilPageStep
+import com.yourstudy.fufu.demo.script.WaitForImagePollStep
 import com.yourstudy.fufu.demo.script.WaitForImageStep
 import com.yourstudy.fufu.demo.script.WaitTargetStep
 import com.yourstudy.fufu.demo.script.WaitStep
@@ -43,6 +45,10 @@ import com.yourstudy.fufu.demo.script.script
 import com.yourstudy.fufu.demo.script.tasks.ActivityTasks.runActivityHubClaims
 import com.yourstudy.fufu.demo.script.tasks.ActivityTasks.runStarCompanion
 import com.yourstudy.fufu.demo.script.tasks.PaperPlaneTasks.runPaperPlane
+import com.yourstudy.fufu.demo.script.tasks.ShiGuangQiLvTasks
+import com.yourstudy.fufu.demo.script.tasks.ShiGuangQiLvTasks.runShiGuangQiLv
+import com.yourstudy.fufu.demo.script.tasks.TeamManagerTasks
+import com.yourstudy.fufu.demo.script.tasks.TeamManagerTasks.runTeamManager
 import com.yourstudy.fufu.demo.script.tasks.TreasureTasks.runTreasureLake
 import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runCatOven
 import com.yourstudy.fufu.demo.script.tasks.DailyTasks.runEquipMelt
@@ -104,6 +110,8 @@ class B4TaskStructureTest {
                 is IfNumberAtMostStep -> addAll(flattenSteps(step.inner.steps))
                 is IfFractionBelowStep -> addAll(flattenSteps(step.inner.steps))
                 is IfColorExistsStep -> addAll(flattenSteps(step.inner.steps))
+                is IfAnyColorMissingStep -> addAll(flattenSteps(step.inner.steps))
+                is WaitForImagePollStep -> addAll(flattenSteps(step.onPoll.steps))
                 is ClickSavedTemplateStep -> {
                     addAll(flattenSteps(step.onHit.steps))
                     addAll(flattenSteps(step.onMiss.steps))
@@ -136,6 +144,7 @@ class B4TaskStructureTest {
                 is IfExistsStep -> add(step.templateName)
                 is IfNotExistsStep -> add(step.templateName)
                 is WaitForImageStep -> add(step.templateName)
+                is WaitForImagePollStep -> add(step.templateName)
                 is CountLoopStep -> {
                     add(step.successTemplate)
                     step.successAltTemplate?.let { add(it) }
@@ -304,6 +313,8 @@ class B4TaskStructureTest {
                     doStarCompanion = true,
                     doTreasureLake = true,
                     doPaperPlane = true,
+                    doShiGuangQiLv = true,
+                    doTeamManager = true,
                     doShout = true
                 )
             )
@@ -334,6 +345,8 @@ class B4TaskStructureTest {
         val idxStar = full.indexOfFirst { it is IfExistsStep && it.templateName == "muffin/btn_yijian_lingqu.png" }
         val idxTreasure = full.indexOfFirst { it is WaitForImageStep && it.templateName == "muffin/panel_treasure_lake.png" }
         val idxPaperPlane = full.indexOfFirst { it is IfExistsStep && it.templateName == "muffin/btn_paper_tasks.png" }
+        val idxShiGuang = full.indexOfFirst { it is IfExistsStep && it.templateName == ShiGuangQiLvTasks.TPL_CAMP_ICON }
+        val idxTeamManager = full.indexOfFirst { it is IfExistsStep && it.templateName == TeamManagerTasks.TPL_TOWN_ICON }
         val idxRestore = full.indexOfFirst { it is IfExistsStep && it.templateName == "muffin/toggle_jieshou_off.png" }
         val idxShout = full.indexOfFirst { it is InputTextStep }
 
@@ -342,10 +355,10 @@ class B4TaskStructureTest {
             idxGuildWater, idxGuildService, idxGuildQuests, idxGuildBall, idxGuildWish, idxGuildInvestigation,
             idxHelper, idxCatOven, idxHamster,
             idxEquip, idxEquipRefine, idxEquipMelt, idxPet, idxSkill, idxStarPath,
-            idxMonthSignin, idxHandbook, idxActivityHub, idxStar, idxTreasure, idxPaperPlane,
+            idxMonthSignin, idxHandbook, idxActivityHub, idxStar, idxTreasure, idxPaperPlane, idxShiGuang, idxTeamManager,
             idxShout, idxRestore
         )
-        assertTrue("所有 27 段关键锚点均应存在于完整日常流程", order.all { it >= 0 })
+        assertTrue("所有 29 段关键锚点均应存在于全流程", order.all { it >= 0 })
         assertEquals("各段组合顺序应严格按顺序递增（收尾重开接受邀请放在喊话后的最后一步）", order.sorted(), order)
     }
 
@@ -1022,6 +1035,12 @@ class B4TaskStructureTest {
                 steps.any { it is IfNotExistsStep && it.templateName == "muffin/tab_adventure.png" } &&
                     steps.any { it is TapStep && it.x == 88f && it.y == 1205f }
             )
+            assertTrue(
+                "$label 应包含未知暗遮罩弹窗兜底（暖白底色缺失时点外缘暗区 (690,600)/(360,1100) 安全关窗）",
+                steps.any { it is IfColorExistsStep && it.negate && it.color == TaskNav.TOWN_TAB_CREAM && it.tolerance == 28 } &&
+                    steps.any { it is TapStep && it.x == 690f && it.y == 600f } &&
+                    steps.any { it is TapStep && it.x == 360f && it.y == 1100f }
+            )
             val gateSteps = steps.filterIsInstance<IfTextMatchGateStep>()
             assertTrue(
                 "$label 退出确认确定按钮前必须经白名单+黑名单安全文案门控",
@@ -1143,7 +1162,9 @@ class B4TaskStructureTest {
             doSkillResetUpgrade = false,
             doStarPathUpgrade = false,
             doTreasureLake = false,
-            doPaperPlane = false
+            doPaperPlane = false,
+            doShiGuangQiLv = false,
+            doTeamManager = false
         )
         assertTrue("全日常关且打工开时应进入纯打工模式", WorkLoopTasks.isPureWorkMode(pureCfg))
         assertEquals("aaa 剑士输出 bbb", ShoutTasks.buildWorkShoutMessage(pureCfg))
@@ -1202,6 +1223,105 @@ class B4TaskStructureTest {
             "自动同意必须叠加蓝钮门控并点击 (613,663)",
             steps.any { it is IfColorExistsStep && it.color == WorkLoopTasks.AGREE_BLUE && it.tolerance == WorkLoopTasks.AGREE_BLUE_TOLERANCE } &&
                 steps.any { it is TapStep && it.x == 613f && it.y == 663f }
+        )
+    }
+
+    @Test
+    fun shiGuangQiLv_gatesOnConfigRedDotAndFreeTrack() {
+        assertTrue("拾光奇旅默认开启", MuffinConfig().doShiGuangQiLv)
+        val disabled = flatten(script { runShiGuangQiLv(MuffinConfig(doShiGuangQiLv = false)) })
+        assertFalse(
+            "关闭拾光奇旅不应包含入口模板",
+            ShiGuangQiLvTasks.TPL_CAMP_ICON in referencedTemplates(disabled)
+        )
+
+        val enabled = flatten(script { runShiGuangQiLv(MuffinConfig(doShiGuangQiLv = true)) })
+        val tpls = referencedTemplates(enabled)
+        assertTrue("应包含营地拾光奇旅入口模板", ShiGuangQiLvTasks.TPL_CAMP_ICON in tpls)
+        assertTrue("应包含拾光奇旅面板栏头模板", ShiGuangQiLvTasks.TPL_PANEL in tpls)
+        assertTrue("应包含右上哑铃经验图标模板", ShiGuangQiLvTasks.TPL_EXP_ICON in tpls)
+        assertTrue("应包含一键领取按钮模板", ShiGuangQiLvTasks.TPL_CLAIM_ALL in tpls)
+        assertTrue("应包含营地页签锚点门控", "muffin/icon_camp_activity.png" in tpls)
+
+        assertEquals(
+            "右上经验与左下免费轨一键领取均须叠加红点 0xFFF56042 tol=25 门控",
+            2,
+            enabled.count {
+                it is IfColorExistsStep &&
+                    it.color == ShiGuangQiLvTasks.DOT_RED &&
+                    it.tolerance == ShiGuangQiLvTasks.DOT_TOLERANCE
+            }
+        )
+        val idxExp = enabled.indexOfFirst { it is FindImageStep && it.action.templateName == ShiGuangQiLvTasks.TPL_EXP_ICON }
+        val idxClaim = enabled.indexOfFirst {
+            it is TapStep && it.x == ShiGuangQiLvTasks.CLAIM_BTN_X.toFloat() && it.y == ShiGuangQiLvTasks.CLAIM_BTN_Y.toFloat()
+        }
+        val idxBack = enabled.indexOfLast {
+            it is TapStep && it.x == ShiGuangQiLvTasks.BACK_BTN_X.toFloat() && it.y == ShiGuangQiLvTasks.BACK_BTN_Y.toFloat()
+        }
+        assertTrue(
+            "应先领右上经验再点左侧一键领取(248,1129)最后返回(88,1205)",
+            idxExp in 0 until idxClaim && idxClaim < idxBack
+        )
+        assertTrue("左下领取点击坐标必须严格位于左侧免费轨 (x <= 365)", ShiGuangQiLvTasks.CLAIM_BTN_X <= 365)
+        assertTrue("右侧黄色激活区不得被任何点击命中", enabled.none { it is TapStep && it.x >= 380f && it.y in 1080f..1175f })
+        assertTrue("右上黄色激活圆钮不得被经验 ROI 覆盖", ShiGuangQiLvTasks.expIconRoi.top >= 256f / 1280f)
+    }
+
+    @Test
+    fun teamManager_gatesOnGreenChecksOrangeDotsAndEarlyEndSkip() {
+        assertTrue("战队经理默认开启", MuffinConfig().doTeamManager)
+        val disabled = flatten(script { runTeamManager(MuffinConfig(doTeamManager = false)) })
+        assertFalse(
+            "关闭战队经理不应包含入口模板",
+            TeamManagerTasks.TPL_TOWN_ICON in referencedTemplates(disabled)
+        )
+
+        val enabled = flatten(script { runTeamManager(MuffinConfig(doTeamManager = true)) })
+        val tpls = referencedTemplates(enabled)
+        assertTrue("应包含主城战队经理入口模板", TeamManagerTasks.TPL_TOWN_ICON in tpls)
+        assertTrue("应包含对局奖励主页锚点模板", TeamManagerTasks.TPL_PANEL in tpls)
+        assertTrue("应包含开始匹配按钮模板", TeamManagerTasks.TPL_START_MATCH in tpls)
+        assertTrue("应包含比赛结束提前返回模板", TeamManagerTasks.TPL_END_SCREEN in tpls)
+        assertTrue("应包含 OCR 入口兜底", enabled.any { it is IfTextExistsStep && it.query == "战队经理" })
+
+        val missingChecks = enabled.filterIsInstance<IfAnyColorMissingStep>()
+        assertEquals("应以 5 档绿勾作为继续匹配门控", 1, missingChecks.size)
+        assertEquals(5, missingChecks.first().checks.size)
+        assertTrue(missingChecks.first().checks.all { it.color == TeamManagerTasks.GREEN_CHECK })
+
+        // 验证匹配等待（主页消失）与比赛等待（主页重现 + 比赛结束提前跳过）
+        val polls = enabled.filterIsInstance<WaitForImagePollStep>()
+        assertTrue("应有等待主页消失（排队进图）轮询", polls.any { it.negate && it.templateName == TeamManagerTasks.TPL_PANEL })
+        assertTrue(
+            "应有等待比赛结束并返回主页轮询（最长 >= 240s 覆盖 4 分钟必结束）",
+            polls.any { !it.negate && it.templateName == TeamManagerTasks.TPL_PANEL && it.timeoutMs >= 240_000L }
+        )
+
+        // 验证领奖顺序：对局奖励循环 → 上方驯兽师总分奖励 → 返回(88,1205)
+        val idxLoop = enabled.indexOfFirst { it is LoopStep && it.times == TeamManagerTasks.MAX_MATCH_ROUNDS }
+        val idxTopClaim = enabled.indexOfFirst { it is TapStep && it.y == TeamManagerTasks.TOP_REWARD_Y.toFloat() }
+        val idxBack = enabled.indexOfLast {
+            it is TapStep && it.x == TeamManagerTasks.BACK_BTN_X.toFloat() && it.y == TeamManagerTasks.BACK_BTN_Y.toFloat()
+        }
+        assertTrue("应先完成每日对局循环，再领上方驯兽师总分奖励，最后返回主城", idxLoop in 0 until idxTopClaim && idxTopClaim < idxBack)
+        assertEquals(
+            "5 档每日 + 5 档复扫 + 5 档驯兽师总分均须经橙黄圆点门控 (15)",
+            15,
+            enabled.count { it is IfColorExistsStep && it.color == TeamManagerTasks.CLAIM_DOT_ORANGE }
+        )
+    }
+
+    @Test
+    fun antiDisturbAndRestore_guardProfileRetryAgainstDimmedGuildIcon() {
+        val restore = flatten(script { runRestoreWorkMode(MuffinConfig(autoHosting = false)) })
+        assertTrue(
+            "补点玩家信息 (52,70) 必须被 ifNotExists(btn_profile_settings.png) 包裹，防止暗遮罩下 icon_guild 误命中导致把已打开的玩家信息关掉",
+            restore.any {
+                it is IfNotExistsStep &&
+                    it.templateName == "muffin/btn_profile_settings.png" &&
+                    flattenSteps(it.inner.steps).any { s -> s is IfExistsStep && s.templateName == "muffin/icon_guild.png" }
+            }
         )
     }
 }

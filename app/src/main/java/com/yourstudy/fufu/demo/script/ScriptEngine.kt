@@ -1084,16 +1084,82 @@ class ScriptEngine(
                     addLog("INFO", "OCR 比值门控跳过: 比值=$desc")
                 }
             }
+            is IfAnyColorMissingStep -> {
+                val missingCount = withImageFrame { bitmap, _ ->
+                    step.checks.count { c ->
+                        finder.findColor(bitmap, c.color, c.tolerance, c.roi).isEmpty()
+                    }
+                }
+                if (missingCount > 0) {
+                    markProgress()
+                    addLog("OK", "颜色组合检查: 有 $missingCount/${step.checks.size} 项缺失，执行内部步骤")
+                    executeSteps(step.inner.steps)
+                } else {
+                    addLog("INFO", "颜色组合检查: ${step.checks.size}/${step.checks.size} 项全部命中，跳过")
+                }
+            }
+            is WaitForImagePollStep -> {
+                val deadline = System.currentTimeMillis() + step.timeoutMs
+                var satisfied = false
+                while (System.currentTimeMillis() <= deadline) {
+                    checkStopped()
+                    val found = withImageFrame { bitmap, grayFrame ->
+                        val tpl = loadTemplate(step.templateName) ?: return@withImageFrame false
+                        val spec = RecognitionSpec(
+                            templateName = step.templateName,
+                            threshold = step.threshold,
+                            roi = step.roi
+                        )
+                        matchImageWithMetrics(bitmap, grayFrame, tpl, spec).isNotEmpty()
+                    }
+                    if (if (step.negate) !found else found) {
+                        satisfied = true
+                        markProgress()
+                        addLog(
+                            "OK",
+                            "轮询达成: ${if (step.negate) "已消失" else "已出现"} ${step.templateName}"
+                        )
+                        break
+                    }
+                    executeSteps(step.onPoll.steps)
+                    val remaining = deadline - System.currentTimeMillis()
+                    if (remaining <= 0) break
+                    var sleepLeft = minOf(step.intervalMs, remaining)
+                    while (sleepLeft > 0) {
+                        waitIfPaused()
+                        val chunk = minOf(250L, sleepLeft)
+                        delay(chunk)
+                        sleepLeft -= chunk
+                    }
+                }
+                if (!satisfied) {
+                    val msg = "轮询超时 (${step.timeoutMs}ms): ${step.templateName}"
+                    if (step.required) {
+                        throw StepFailedException(msg)
+                    } else {
+                        addLog("WARN", msg)
+                    }
+                }
+            }
             is IfColorExistsStep -> {
                 val points = withImageFrame { bitmap, _ ->
                     finder.findColor(bitmap, step.color, step.tolerance, step.roi)
                 }
-                if (points.isNotEmpty()) {
+                val matched = if (step.negate) points.isEmpty() else points.isNotEmpty()
+                if (matched) {
                     markProgress()
-                    addLog("OK", "颜色条件满足 0x${step.color.toString(16)} (${points.size}点)，执行内部步骤")
+                    if (step.negate) {
+                        addLog("OK", "颜色条件满足 (不存在 0x${step.color.toString(16)})，执行内部步骤")
+                    } else {
+                        addLog("OK", "颜色条件满足 0x${step.color.toString(16)} (${points.size}点)，执行内部步骤")
+                    }
                     executeSteps(step.inner.steps)
                 } else {
-                    addLog("INFO", "颜色条件不满足 0x${step.color.toString(16)}，跳过")
+                    if (step.negate) {
+                        addLog("INFO", "颜色条件不满足 (仍存在 0x${step.color.toString(16)} ${points.size}点)，跳过")
+                    } else {
+                        addLog("INFO", "颜色条件不满足 0x${step.color.toString(16)}，跳过")
+                    }
                 }
             }
             is SaveTemplateCropStep -> {
@@ -1813,7 +1879,9 @@ class ScriptEngine(
         is FindAllImagesStep -> "多目标找图: ${step.action.templateName} (max=${step.action.maxMatches})"
         is IfNumberAtMostStep -> "若数字<=${step.maxInclusive}${step.keyword?.let { " [$it]" } ?: ""}"
         is IfFractionBelowStep -> "若比例未满${step.keyword?.let { " [$it]" } ?: ""}"
-        is IfColorExistsStep -> "若存在颜色 0x${step.color.toString(16)}"
+        is IfAnyColorMissingStep -> "若任意颜色缺失 (${step.checks.size}项)"
+        is WaitForImagePollStep -> "${if (step.negate) "等待消失" else "等待出现"}: ${step.templateName} (≤${step.timeoutMs}ms)"
+        is IfColorExistsStep -> "${if (step.negate) "若不存在颜色" else "若存在颜色"} 0x${step.color.toString(16)}"
         is SaveTemplateCropStep -> "保存记忆模板: ${step.key}"
         is ClickSavedTemplateStep -> "匹配记忆模板: ${step.key}"
         is WorkLoopStep -> "持续打工监听 (${step.pollIntervalMs}ms/轮)"

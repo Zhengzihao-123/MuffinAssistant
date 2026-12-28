@@ -715,7 +715,14 @@ class RecognitionLightweightDeviceTest {
                     "btn_like_all.png",
                     "icon_battle_team_flag.png",
                     "icon_stats_arrow_expand.png",
-                    "icon_stats_arrow_collapse.png"
+                    "icon_stats_arrow_collapse.png",
+                    "icon_camp_shiguang.png",
+                    "panel_shiguang.png",
+                    "icon_shiguang_exp.png",
+                    "icon_town_team_manager.png",
+                    "panel_team_manager.png",
+                    "btn_tm_start_match.png",
+                    "panel_tm_end.png"
                 )) {
                     val bmp = appContext.assets.open("templates/muffin/$assetName").use {
                         BitmapFactory.decodeStream(it)

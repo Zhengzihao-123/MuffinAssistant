@@ -157,10 +157,13 @@ object LaunchTasks {
         tap(52, 70)
         sleep(1200)
         waitForImage("muffin/btn_profile_settings.png", timeoutMs = 2_500, threshold = 0.85, intervalMs = 500, roi = profileSettingsRoi)
-        ifExists("muffin/icon_guild.png", threshold = 0.78, roi = RelativeRect.fromBase720(600, 380, 120, 360)) {
-            tap(52, 70)
-            sleep(1200)
-            waitForImage("muffin/btn_profile_settings.png", timeoutMs = 2_500, threshold = 0.85, intervalMs = 500, roi = profileSettingsRoi)
+        // 暗遮罩下右侧「旅团」图标灰度分仍高达 0.894（>=0.78）：必须先确认齿轮不在场才补点 (52,70)，否则会把已打开的玩家信息再次关闭！
+        ifNotExists("muffin/btn_profile_settings.png", threshold = 0.85, roi = profileSettingsRoi) {
+            ifExists("muffin/icon_guild.png", threshold = 0.78, roi = RelativeRect.fromBase720(600, 380, 120, 360)) {
+                tap(52, 70)
+                sleep(1200)
+                waitForImage("muffin/btn_profile_settings.png", timeoutMs = 2_500, threshold = 0.85, intervalMs = 500, roi = profileSettingsRoi)
+            }
         }
         ifExists("muffin/btn_profile_settings.png", threshold = 0.85, roi = profileSettingsRoi) {
             findImage("muffin/btn_profile_settings.png", threshold = 0.85, roi = profileSettingsRoi).click()
